@@ -2,7 +2,7 @@
 name = "roomcast"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.94"
 publish = false
 description = "A Socket.IO realtime server for Frappe"
 
@@ -10,9 +10,12 @@ description = "A Socket.IO realtime server for Frappe"
 members = ["crates/cli4rs"]
 
 [dependencies]
+axum = "0.8"
 cli4rs = { path = "crates/cli4rs" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+socketioxide = "0.18"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "time", "macros"] }
 
 [dev-dependencies]
 tempfile = "3"

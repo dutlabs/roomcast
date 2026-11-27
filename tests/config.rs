@@ -186,7 +186,7 @@ fn environment_uds_overrides_the_port() {
         .unwrap();
     let text = stdout(output);
 
-    assert!(text.contains("Uds"));
+    assert!(text.contains("unix:"));
     assert!(text.contains("/tmp/env.sock"));
     assert!(!text.contains("0.0.0.0:9001"));
 }
@@ -209,7 +209,7 @@ fn cli_unix_listen_overrides_the_config_port() {
         .unwrap();
     let text = stdout(output);
 
-    assert!(text.contains("Uds"));
+    assert!(text.contains("unix:"));
     assert!(text.contains("/tmp/cli.sock"));
     assert!(!text.contains("0.0.0.0:9001"));
 }
@@ -254,7 +254,7 @@ fn uds_from_the_config_wins_over_the_port() {
         .unwrap();
     let text = stdout(output);
 
-    assert!(text.contains("Uds"));
+    assert!(text.contains("unix:"));
     assert!(text.contains("/tmp/roomcast.sock"));
     assert!(!text.contains("0.0.0.0:9001"));
 }

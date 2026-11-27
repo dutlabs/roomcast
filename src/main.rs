@@ -1,7 +1,7 @@
 //! The roomcast server.
 //!
-//! For now it only parses the command line and prints the config; the server
-//! comes next.
+//! The command line builds the config and owns the Tokio runtime; it either
+//! prints the config or starts the server.
 
 use std::env;
 use std::io;
@@ -15,13 +15,13 @@ cli::command! {
     help: "A Socket.IO realtime server for Frappe",
     opts: {
         config: Option<PathBuf> => (
-            "--config", "The Frappe config file",
+            "-c,--config", "The Frappe config file",
         ),
         listen: Option<Listen> => (
-            "--listen", "The address to listen on (default 0.0.0.0:9000); use unix:/path for a Unix socket",
+            "-l,--listen", "The address to listen on (default 0.0.0.0:9000); use unix:/path for a Unix socket",
         ),
         redis: String => (
-            "--redis", "The Redis URL (default redis://127.0.0.1:11311)",
+            "-r,--redis", "The Redis URL (default redis://127.0.0.1:11311)",
         ),
         site: Option<String> => (
             "-s,--site", "The default site",
@@ -59,7 +59,11 @@ fn run(ctx: &mut cli::Context, args: &Args) -> Result {
         return Ok(());
     }
 
-    roomcast::serve(server_config)?;
+    // serve is async; the process owns the runtime.
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(roomcast::serve(server_config))?;
 
     return Ok(());
 }

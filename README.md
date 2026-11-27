@@ -6,10 +6,13 @@ A drop-in Rust replacement for Frappe's Node.js realtime server.
 reads the same `config.json` and `sites/common_site_config.json` as Frappe.
 The goal is to run `apps/frappe/socketio.js` without Node.
 
+roomcast targets Unix (Linux and macOS); Windows is not supported.
+
 ## Status
 
-Early. The command line, the Frappe config layer and a `serve` stub exist;
-the Socket.IO server is next.
+Early. The command line, the Frappe config layer and the first server slice
+exist: Socket.IO over TCP or a Unix socket, with graceful shutdown. Redis and
+Frappe authentication come next.
 
 ## Usage
 
@@ -17,6 +20,7 @@ the Socket.IO server is next.
 cargo run -- --help
 cargo run -- --config /path/to/common_site_config.json
 cargo run -- --listen 0.0.0.0:9000 --redis redis://127.0.0.1:11311 --site a.localhost
+cargo run -- --print-config
 ```
 
 `--listen` accepts `host:port` or `unix:/path`.
@@ -31,7 +35,10 @@ The config is resolved in this order:
 5. command-line flags.
 
 The bench root is `FRAPPE_BENCH_ROOT` or the current directory. `--config`
-selects one file instead of steps 2 and 3.
+selects one file instead of steps 2 and 3. `--print-config` resolves the config,
+prints it as JSON and exits without listening.
+
+The server stops on `SIGINT` or `SIGTERM`.
 
 ## Build
 
@@ -44,9 +51,10 @@ cargo test --workspace
 ## Layout
 
 ```
-src/config.rs      Config and Listen
-src/frappe.rs      Frappe config layer (JSON + FRAPPE_* env)
-src/server.rs      serve stub
+src/config.rs           Config and Listen
+src/frappe.rs           Frappe config layer (JSON + FRAPPE_* env)
+src/server.rs           serve: Socket.IO, signals, shutdown
+src/server/listener.rs  bind/serve TCP and UDS, readiness, cleanup
 ```
 
 ## License

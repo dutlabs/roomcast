@@ -48,6 +48,8 @@ fn prints_the_config_without_serving() {
     assert!(output.status.success());
 
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.contains("Config"));
-    assert!(text.contains("0.0.0.0:9000"));
+    let printed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(printed["listen"], "0.0.0.0:9000");
+    assert_eq!(printed["redis"], "redis://127.0.0.1:11311");
+    assert_eq!(printed["site"], serde_json::Value::Null);
 }

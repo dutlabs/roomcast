@@ -1,7 +1,7 @@
 //! Configuration and server startup for roomcast.
 //!
-//! The server itself is not implemented yet: this crate starts with the command
-//! line, the config it builds, and a `serve` stub.
+//! The server speaks Socket.IO over TCP or a Unix socket. Redis and Frappe
+//! authentication are not part of this crate yet.
 
 #[cfg(not(unix))]
 compile_error!("this crate only supports Unix platforms");
