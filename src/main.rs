@@ -26,6 +26,9 @@ cli::command! {
         site: Option<String> => (
             "-s,--site", "The default site",
         ),
+        print_config: bool => (
+            "--print-config", "Print the resolved config and exit",
+        ),
     },
     exec: run,
 }
@@ -44,11 +47,17 @@ fn main() -> ExitCode {
 }
 
 /// Builds the config from the command line and starts the server.
-fn run(_ctx: &mut cli::Context, args: &Args) -> Result {
+fn run(ctx: &mut cli::Context, args: &Args) -> Result {
     // Frappe's files and env become our Config; the CLI then refines it.
     let frappe_config = FrappeConfig::load(args.config.as_deref())?;
     let mapped_config = Config::from_frappe(frappe_config);
     let server_config = config_from_args(args, mapped_config)?;
+
+    // Print config requested: print it and do not start the server.
+    if args.print_config {
+        writeln!(ctx, "{server_config:#?}")?;
+        return Ok(());
+    }
 
     roomcast::serve(server_config)?;
 

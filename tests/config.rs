@@ -40,7 +40,7 @@ fn reads_an_explicit_config_file() {
     );
 
     let output = roomcast()
-        .args(["--config", path.to_str().unwrap()])
+        .args(["--config", path.to_str().unwrap(), "--print-config"])
         .output()
         .unwrap();
     let text = stdout(output);
@@ -69,7 +69,11 @@ fn reads_config_and_common_site_config_by_default() {
         }"#,
     );
 
-    let output = roomcast().current_dir(dir.path()).output().unwrap();
+    let output = roomcast()
+        .args(["--print-config"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
     let text = stdout(output);
 
     assert!(text.contains("0.0.0.0:9002"));
@@ -89,6 +93,7 @@ fn finds_the_bench_root_from_the_environment() {
 
     let other = TempDir::new().unwrap();
     let output = roomcast()
+        .args(["--print-config"])
         .current_dir(other.path())
         .env("FRAPPE_BENCH_ROOT", dir.path())
         .output()
@@ -112,7 +117,7 @@ fn environment_overrides_the_file() {
     );
 
     let output = roomcast()
-        .args(["--config", path.to_str().unwrap()])
+        .args(["--config", path.to_str().unwrap(), "--print-config"])
         .env("FRAPPE_SOCKETIO_PORT", "9002")
         .env("FRAPPE_REDIS_QUEUE", "redis://env")
         .env("FRAPPE_SITE", "env.localhost")
@@ -151,6 +156,7 @@ fn cli_overrides_environment_and_file() {
             "redis://cli",
             "--site",
             "cli.localhost",
+            "--print-config",
         ])
         .env("FRAPPE_SOCKETIO_PORT", "9002")
         .env("FRAPPE_REDIS_QUEUE", "redis://env")
@@ -174,7 +180,7 @@ fn environment_uds_overrides_the_port() {
     write_config(&path, r#"{"socketio_port": 9001}"#);
 
     let output = roomcast()
-        .args(["--config", path.to_str().unwrap()])
+        .args(["--config", path.to_str().unwrap(), "--print-config"])
         .env("FRAPPE_SOCKETIO_UDS", "/tmp/env.sock")
         .output()
         .unwrap();
@@ -197,6 +203,7 @@ fn cli_unix_listen_overrides_the_config_port() {
             path.to_str().unwrap(),
             "--listen",
             "unix:/tmp/cli.sock",
+            "--print-config",
         ])
         .output()
         .unwrap();
@@ -219,6 +226,7 @@ fn cli_listen_overrides_the_config_uds() {
             path.to_str().unwrap(),
             "--listen",
             "0.0.0.0:9004",
+            "--print-config",
         ])
         .output()
         .unwrap();
@@ -241,7 +249,7 @@ fn uds_from_the_config_wins_over_the_port() {
     );
 
     let output = roomcast()
-        .args(["--config", path.to_str().unwrap()])
+        .args(["--config", path.to_str().unwrap(), "--print-config"])
         .output()
         .unwrap();
     let text = stdout(output);
