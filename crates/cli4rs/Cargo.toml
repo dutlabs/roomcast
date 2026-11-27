@@ -1,0 +1,14 @@
+[package]
+name = "cli4rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+description = "Declares the commands of a program with a macro, on top of clap"
+
+# The code calls the library `cli` (`cli::command!`), whatever the package is called.
+[lib]
+name = "cli"
+
+[dependencies]
+clap = { version = "4", features = ["string"] }

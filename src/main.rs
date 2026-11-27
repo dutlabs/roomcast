@@ -1,0 +1,73 @@
+//! The roomcast server.
+//!
+//! For now it only parses the command line and prints the config; the server
+//! comes next.
+
+use std::env;
+use std::io;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use roomcast::{Config, FrappeConfig, Listen, Result};
+
+cli::command! {
+    name: "roomcast",
+    help: "A Socket.IO realtime server for Frappe",
+    opts: {
+        config: Option<PathBuf> => (
+            "--config", "The Frappe config file",
+        ),
+        listen: Option<Listen> => (
+            "--listen", "The address to listen on (default 0.0.0.0:9000); use unix:/path for a Unix socket",
+        ),
+        redis: String => (
+            "--redis", "The Redis URL (default redis://127.0.0.1:11311)",
+        ),
+        site: Option<String> => (
+            "-s,--site", "The default site",
+        ),
+    },
+    exec: run,
+}
+
+/// Parses the process arguments and runs the program.
+fn main() -> ExitCode {
+    let stdout = &mut io::stdout().lock();
+    let program = cli::program!();
+
+    if let Err(err) = program.run(env::args_os(), stdout) {
+        eprintln!("error: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    return ExitCode::SUCCESS;
+}
+
+/// Builds the config from the command line and starts the server.
+fn run(_ctx: &mut cli::Context, args: &Args) -> Result {
+    // Frappe's files and env become our Config; the CLI then refines it.
+    let frappe_config = FrappeConfig::load(args.config.as_deref())?;
+    let mapped_config = Config::from_frappe(frappe_config);
+    let server_config = config_from_args(args, mapped_config)?;
+
+    roomcast::serve(server_config)?;
+
+    return Ok(());
+}
+
+/// Applies the command-line overrides to the config.
+fn config_from_args(args: &Args, mut config: Config) -> Result<Config> {
+    if let Some(listen) = &args.listen {
+        config.listen = listen.clone();
+    }
+
+    if !args.redis.is_empty() {
+        config.redis = args.redis.clone();
+    }
+
+    if let Some(site) = &args.site {
+        config.site = Some(site.clone());
+    }
+
+    return Ok(config);
+}
