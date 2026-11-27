@@ -3,6 +3,9 @@
 //! The server itself is not implemented yet: this crate starts with the command
 //! line, the config it builds, and a `serve` stub.
 
+#[cfg(not(unix))]
+compile_error!("this crate only supports Unix platforms");
+
 pub mod config;
 pub mod frappe;
 pub mod server;
