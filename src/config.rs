@@ -1,8 +1,11 @@
 //! The configuration of the roomcast server.
 
+use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::str::FromStr;
+
+use serde::{Serialize, Serializer};
 
 use crate::frappe::FrappeConfig;
 
@@ -26,6 +29,24 @@ impl Listen {
     fn tcp(port: u16) -> Listen {
         let ip = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
         return Listen::Tcp(SocketAddr::new(ip, port));
+    }
+}
+
+impl fmt::Display for Listen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Listen::Tcp(addr) => return write!(f, "{addr}"),
+            Listen::Uds(path) => return write!(f, "unix:{}", path.display()),
+        }
+    }
+}
+
+impl Serialize for Listen {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        return serializer.serialize_str(&self.to_string());
     }
 }
 
@@ -75,7 +96,7 @@ impl cli::Param for Listen {
 }
 
 /// Config is what the roomcast server needs to run.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Config {
     /// Where the server listens.
     pub listen: Listen,
@@ -188,6 +209,15 @@ mod tests {
         let listen: Listen = "unix:/tmp/roomcast.sock".parse().unwrap();
 
         assert_eq!(listen, Listen::Uds(PathBuf::from("/tmp/roomcast.sock")));
+    }
+
+    #[test]
+    fn formats_the_listen_as_the_cli_form() {
+        let tcp: Listen = "0.0.0.0:9000".parse().unwrap();
+        assert_eq!(tcp.to_string(), "0.0.0.0:9000");
+
+        let uds: Listen = "unix:/tmp/roomcast.sock".parse().unwrap();
+        assert_eq!(uds.to_string(), "unix:/tmp/roomcast.sock");
     }
 
     #[test]

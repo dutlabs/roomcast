@@ -53,9 +53,9 @@ fn run(ctx: &mut cli::Context, args: &Args) -> Result {
     let mapped_config = Config::from_frappe(frappe_config);
     let server_config = config_from_args(args, mapped_config)?;
 
-    // Print config requested: print it and do not start the server.
+    // Print config requested: print it and exit instead of starting the server.
     if args.print_config {
-        writeln!(ctx, "{server_config:#?}")?;
+        writeln!(ctx, "{}", serde_json::to_string_pretty(&server_config)?)?;
         return Ok(());
     }
 
