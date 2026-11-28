@@ -152,7 +152,9 @@ fn bench_path() -> Result<PathBuf> {
 
 /// Reads an environment variable; an empty value is treated as unset.
 fn env_value(name: &str) -> Option<String> {
-    env::var(name).ok().filter(|value| !value.is_empty())
+    env::var(name)
+        .ok()
+        .filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]
