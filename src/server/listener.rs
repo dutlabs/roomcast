@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, UnixListener};
 
 use crate::Result;
-use crate::config::Listen;
+use crate::config::Endpoint;
 
 /// How long to wait after an accept error.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
@@ -29,13 +29,13 @@ pub(super) enum Listener {
 
 impl Listener {
     /// Binds to the configured endpoint; an existing Unix socket is an error.
-    pub(super) async fn bind(endpoint: &Listen) -> Result<Listener> {
+    pub(super) async fn bind(endpoint: &Endpoint) -> Result<Listener> {
         match endpoint {
-            Listen::Tcp(addr) => {
+            Endpoint::Tcp(addr) => {
                 let listener = TcpListener::bind(*addr).await?;
                 return Ok(Listener::Tcp(listener));
             }
-            Listen::Uds(path) => {
+            Endpoint::Uds(path) => {
                 let listener = UnixListener::bind(path)
                     .map_err(|err| format!("cannot bind Unix socket {}: {err}", path.display()))?;
                 return Ok(Listener::Uds(listener, path.to_path_buf()));
@@ -44,10 +44,10 @@ impl Listener {
     }
 
     /// Reports the endpoint the listener is bound to.
-    pub(super) fn address(&self) -> io::Result<Listen> {
+    pub(super) fn address(&self) -> io::Result<Endpoint> {
         match self {
-            Listener::Tcp(listener) => return Ok(Listen::Tcp(listener.local_addr()?)),
-            Listener::Uds(_, path) => return Ok(Listen::Uds(path.clone())),
+            Listener::Tcp(listener) => return Ok(Endpoint::Tcp(listener.local_addr()?)),
+            Listener::Uds(_, path) => return Ok(Endpoint::Uds(path.clone())),
         }
     }
 }

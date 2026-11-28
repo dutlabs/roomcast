@@ -51,7 +51,7 @@ cargo test --workspace
 ## Layout
 
 ```
-src/config.rs           Config and Listen
+src/config.rs           Config and Endpoint
 src/frappe.rs           Frappe config layer (JSON + FRAPPE_* env)
 src/server.rs           serve: Socket.IO, signals, shutdown
 src/server/listener.rs  TCP/UDS Listener: bind, accept, cleanup

@@ -15,33 +15,33 @@ pub const DEFAULT_PORT: u16 = 9000;
 /// The default Redis URL.
 pub const DEFAULT_REDIS: &str = "redis://127.0.0.1:11311";
 
-/// Listen is where the server listens: a TCP address or a Unix socket.
+/// Endpoint is where the server listens: a TCP address or a Unix socket.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Listen {
+pub enum Endpoint {
     /// A TCP address.
     Tcp(SocketAddr),
     /// A Unix socket.
     Uds(PathBuf),
 }
 
-impl Listen {
+impl Endpoint {
     /// Listens on all interfaces at this port.
-    fn tcp(port: u16) -> Listen {
+    fn tcp(port: u16) -> Endpoint {
         let ip = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
-        return Listen::Tcp(SocketAddr::new(ip, port));
+        return Endpoint::Tcp(SocketAddr::new(ip, port));
     }
 }
 
-impl fmt::Display for Listen {
+impl fmt::Display for Endpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Listen::Tcp(addr) => return write!(f, "{addr}"),
-            Listen::Uds(path) => return write!(f, "unix:{}", path.display()),
+            Endpoint::Tcp(addr) => return write!(f, "{addr}"),
+            Endpoint::Uds(path) => return write!(f, "unix:{}", path.display()),
         }
     }
 }
 
-impl Serialize for Listen {
+impl Serialize for Endpoint {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
@@ -50,7 +50,7 @@ impl Serialize for Listen {
     }
 }
 
-impl FromStr for Listen {
+impl FromStr for Endpoint {
     type Err = String;
 
     /// Parses `IP:port`, `host:port` or `unix:/path`. A host is resolved,
@@ -61,7 +61,7 @@ impl FromStr for Listen {
                 return Err("missing Unix socket path".to_string());
             }
 
-            return Ok(Listen::Uds(PathBuf::from(path)));
+            return Ok(Endpoint::Uds(PathBuf::from(path)));
         }
 
         let addrs: Vec<SocketAddr> = value
@@ -76,22 +76,22 @@ impl FromStr for Listen {
             .copied()
             .ok_or_else(|| format!("{value} did not resolve to an address"))?;
 
-        return Ok(Listen::Tcp(addr));
+        return Ok(Endpoint::Tcp(addr));
     }
 }
 
-impl cli::Param for Listen {
+impl cli::Param for Endpoint {
     const REQUIRED: bool = true;
 
     fn arg(arg: cli::clap::Arg) -> cli::clap::Arg {
-        arg.value_parser(cli::clap::builder::ValueParser::new(Listen::from_str))
+        arg.value_parser(cli::clap::builder::ValueParser::new(Endpoint::from_str))
     }
 
     fn get(matches: &cli::clap::ArgMatches, id: &str) -> Self {
         matches
-            .get_one::<Listen>(id)
+            .get_one::<Endpoint>(id)
             .cloned()
-            .expect("a required Listen argument is present")
+            .expect("a required Endpoint argument is present")
     }
 }
 
@@ -99,7 +99,7 @@ impl cli::Param for Listen {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Config {
     /// Where the server listens.
-    pub listen: Listen,
+    pub listen: Endpoint,
     /// The Redis URL, for the events and the auth secret.
     pub redis: String,
     /// The default site for localhost connections.
@@ -109,7 +109,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            listen: Listen::tcp(DEFAULT_PORT),
+            listen: Endpoint::tcp(DEFAULT_PORT),
             redis: DEFAULT_REDIS.to_string(),
             site: None,
         }
@@ -122,9 +122,9 @@ impl Config {
         let mut config = Config::default();
 
         if let Some(uds) = frappe.socketio_uds {
-            config.listen = Listen::Uds(uds);
+            config.listen = Endpoint::Uds(uds);
         } else if let Some(port) = frappe.socketio_port {
-            config.listen = Listen::tcp(port);
+            config.listen = Endpoint::tcp(port);
         }
 
         if let Some(redis) = frappe.redis_queue {
@@ -150,7 +150,7 @@ mod tests {
 
         assert_eq!(
             config.listen,
-            Listen::Tcp(SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT)))
+            Endpoint::Tcp(SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT)))
         );
         assert_eq!(config.redis, DEFAULT_REDIS);
         assert_eq!(config.site, None);
@@ -167,7 +167,7 @@ mod tests {
 
         assert_eq!(
             config.listen,
-            Listen::Uds(PathBuf::from("/tmp/roomcast.sock"))
+            Endpoint::Uds(PathBuf::from("/tmp/roomcast.sock"))
         );
         assert_eq!(config.redis, "redis://127.0.0.1:11001");
         assert_eq!(config.site.as_deref(), Some("a.localhost"));
@@ -182,51 +182,54 @@ mod tests {
 
         assert_eq!(
             config.listen,
-            Listen::Tcp(SocketAddr::from(([0, 0, 0, 0], 9001)))
+            Endpoint::Tcp(SocketAddr::from(([0, 0, 0, 0], 9001)))
         );
         assert_eq!(config.redis, DEFAULT_REDIS);
     }
 
     #[test]
     fn parses_tcp_listen() {
-        let listen: Listen = "0.0.0.0:9000".parse().unwrap();
+        let listen: Endpoint = "0.0.0.0:9000".parse().unwrap();
 
-        assert_eq!(listen, Listen::Tcp(SocketAddr::from(([0, 0, 0, 0], 9000))));
+        assert_eq!(
+            listen,
+            Endpoint::Tcp(SocketAddr::from(([0, 0, 0, 0], 9000)))
+        );
     }
 
     #[test]
     fn parses_host_listen() {
-        let listen: Listen = "localhost:9000".parse().unwrap();
+        let listen: Endpoint = "localhost:9000".parse().unwrap();
 
         match listen {
-            Listen::Tcp(addr) => assert_eq!(addr.port(), 9000),
-            Listen::Uds(_) => panic!("expected a TCP address"),
+            Endpoint::Tcp(addr) => assert_eq!(addr.port(), 9000),
+            Endpoint::Uds(_) => panic!("expected a TCP address"),
         }
     }
 
     #[test]
     fn parses_unix_listen() {
-        let listen: Listen = "unix:/tmp/roomcast.sock".parse().unwrap();
+        let listen: Endpoint = "unix:/tmp/roomcast.sock".parse().unwrap();
 
-        assert_eq!(listen, Listen::Uds(PathBuf::from("/tmp/roomcast.sock")));
+        assert_eq!(listen, Endpoint::Uds(PathBuf::from("/tmp/roomcast.sock")));
     }
 
     #[test]
     fn formats_the_listen_as_the_cli_form() {
-        let tcp: Listen = "0.0.0.0:9000".parse().unwrap();
+        let tcp: Endpoint = "0.0.0.0:9000".parse().unwrap();
         assert_eq!(tcp.to_string(), "0.0.0.0:9000");
 
-        let uds: Listen = "unix:/tmp/roomcast.sock".parse().unwrap();
+        let uds: Endpoint = "unix:/tmp/roomcast.sock".parse().unwrap();
         assert_eq!(uds.to_string(), "unix:/tmp/roomcast.sock");
     }
 
     #[test]
     fn rejects_an_empty_unix_listen() {
-        assert!("unix:".parse::<Listen>().is_err());
+        assert!("unix:".parse::<Endpoint>().is_err());
     }
 
     #[test]
     fn rejects_an_invalid_listen() {
-        assert!("not-an-address".parse::<Listen>().is_err());
+        assert!("not-an-address".parse::<Endpoint>().is_err());
     }
 }

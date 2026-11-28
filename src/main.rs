@@ -8,7 +8,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use roomcast::{Config, FrappeConfig, Listen, Result};
+use roomcast::{Config, Endpoint, FrappeConfig, Result};
 
 cli::command! {
     name: "roomcast",
@@ -17,7 +17,7 @@ cli::command! {
         config: Option<PathBuf> => (
             "-c,--config", "The Frappe config file",
         ),
-        listen: Option<Listen> => (
+        listen: Option<Endpoint> => (
             "-l,--listen", "The address to listen on (default 0.0.0.0:9000); use unix:/path for a Unix socket",
         ),
         redis: String => (
