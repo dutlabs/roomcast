@@ -141,3 +141,45 @@ fn serves_the_engine_io_handshake_over_uds_and_removes_the_socket() {
     terminate(child);
     assert!(!path.exists(), "the Unix socket was not removed");
 }
+
+#[test]
+fn fails_when_the_unix_socket_path_exists() {
+    use std::os::unix::net::UnixListener;
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("roomcast.sock");
+    let listen = format!("unix:{}", path.display());
+    let _existing = UnixListener::bind(&path).unwrap();
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_roomcast"))
+        .env_clear()
+        .args(["--listen", listen.as_str()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(!status.success(), "roomcast bound an existing socket");
+            break;
+        }
+
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("roomcast did not fail on an existing socket");
+        }
+
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let mut stderr = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr)
+        .unwrap();
+    assert!(stderr.contains("cannot bind Unix socket"), "{stderr}");
+}

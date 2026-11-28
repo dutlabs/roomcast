@@ -12,9 +12,10 @@ members = ["crates/cli4rs"]
 [dependencies]
 axum = "0.8"
 cli4rs = { path = "crates/cli4rs" }
+redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-socketioxide = "0.18"
+socketioxide = { version = "0.18", features = ["state"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "time", "macros"] }
 
 [dev-dependencies]

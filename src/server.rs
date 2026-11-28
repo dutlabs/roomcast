@@ -3,18 +3,30 @@
 //! It serves Socket.IO over TCP or a Unix socket and stops on a signal.
 
 mod listener;
+mod redis;
+
+use std::io::Write;
 
 use axum::Router;
 use socketioxide::SocketIo;
 use socketioxide::extract::SocketRef;
 use tokio::signal::unix::{SignalKind, signal};
 
+use self::listener::Listener;
+use self::redis::Redis;
 use crate::{Config, Result};
 
 /// Serves Socket.IO until a signal asks the server to stop.
 pub async fn serve(config: Config) -> Result {
-    let (layer, io) = SocketIo::new_layer();
-    let app = Router::new().layer(layer);
+    // Assemble the app before serving: auth and events share Redis through the
+    // Socket.IO state, and the Socket.IO layer is mounted in the axum router.
+    let redis = Redis::new(&config.redis)?;
+
+    let (layer, io) = SocketIo::builder()
+        .with_state(redis)
+        .build_layer();
+
+    let router = Router::new().layer(layer);
 
     // Register namespaces before serving; auth will add the per-site ones here.
     io.ns("/", on_connect);
@@ -33,7 +45,15 @@ pub async fn serve(config: Config) -> Result {
         io.close().await;
     };
 
-    return listener::serve(&config.listen, app, shutdown).await;
+    let listener = Listener::bind(&config.listen).await?;
+    println!("listening on {}", listener.address()?);
+    std::io::stdout().flush()?;
+
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown)
+        .await?;
+
+    return Ok(());
 }
 
 /// Handles a client that connected to the default namespace.

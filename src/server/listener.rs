@@ -1,82 +1,98 @@
-//! Binding, serving and closing the configured listener.
+//! A unified TCP and Unix-socket Listener for axum.
 
-use std::future::Future;
-use std::io::{self, Write};
-use std::path::Path;
+use std::io;
+use std::os::unix::fs::FileTypeExt;
+use std::path::PathBuf;
+use std::time::Duration;
 
-use axum::Router;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, UnixListener};
 
 use crate::Result;
 use crate::config::Listen;
 
-/// Serves the app on the configured listener until shutdown resolves.
-pub(super) async fn serve<F>(listen: &Listen, app: Router, shutdown: F) -> Result
-where
-    F: Future<Output = ()> + Send + 'static,
-{
-    match listen {
-        Listen::Tcp(addr) => {
-            let listener = TcpListener::bind(*addr).await?;
-            announce(listener.local_addr()?.to_string())?;
+/// How long to wait after an accept error.
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown)
-                .await?;
-        }
-        Listen::Uds(path) => {
-            let listener = bind_uds(path)?;
-            announce(format!("unix:{}", path.display()))?;
+/// A connection from either listener.
+pub(super) trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 
-            let result = axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown)
-                .await;
-            remove_socket(path);
-            result?;
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
+
+type Connection = Box<dyn Stream>;
+
+/// A bound TCP or Unix-socket listener.
+pub(super) enum Listener {
+    Tcp(TcpListener),
+    Uds(UnixListener, PathBuf),
+}
+
+impl Listener {
+    /// Binds to the configured endpoint; an existing Unix socket is an error.
+    pub(super) async fn bind(endpoint: &Listen) -> Result<Listener> {
+        match endpoint {
+            Listen::Tcp(addr) => {
+                let listener = TcpListener::bind(*addr).await?;
+                return Ok(Listener::Tcp(listener));
+            }
+            Listen::Uds(path) => {
+                let listener = UnixListener::bind(path)
+                    .map_err(|err| format!("cannot bind Unix socket {}: {err}", path.display()))?;
+                return Ok(Listener::Uds(listener, path.to_path_buf()));
+            }
         }
     }
 
-    return Ok(());
-}
-
-/// Writes the readiness line and makes it visible to a piped stdout.
-fn announce(address: String) -> io::Result<()> {
-    println!("listening on {address}");
-    return io::stdout().flush();
-}
-
-/// Binds a Unix socket, replacing a stale socket at the same path.
-fn bind_uds(path: &Path) -> Result<UnixListener> {
-    remove_stale_socket(path)?;
-    return Ok(UnixListener::bind(path)?);
-}
-
-/// Removes the Unix socket after a clean shutdown; best effort.
-fn remove_socket(path: &Path) {
-    use std::os::unix::fs::FileTypeExt;
-
-    if let Ok(metadata) = std::fs::symlink_metadata(path)
-        && metadata.file_type().is_socket()
-    {
-        let _ = std::fs::remove_file(path);
+    /// Reports the endpoint the listener is bound to.
+    pub(super) fn address(&self) -> io::Result<Listen> {
+        match self {
+            Listener::Tcp(listener) => return Ok(Listen::Tcp(listener.local_addr()?)),
+            Listener::Uds(_, path) => return Ok(Listen::Uds(path.clone())),
+        }
     }
 }
 
-/// Removes a leftover socket; anything else at the path is left alone.
-fn remove_stale_socket(path: &Path) -> Result {
-    use std::os::unix::fs::FileTypeExt;
+impl axum::serve::Listener for Listener {
+    type Io = Connection;
+    type Addr = ();
 
-    match std::fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_socket() => {
-            std::fs::remove_file(path)?;
-            return Ok(());
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            // Call Tokio's accept, not the axum Listener method with the same name.
+            let accepted: io::Result<Connection> = match self {
+                Listener::Tcp(listener) => match TcpListener::accept(listener).await {
+                    Ok((stream, _)) => Ok(Box::new(stream) as Connection),
+                    Err(err) => Err(err),
+                },
+                Listener::Uds(listener, _) => match UnixListener::accept(listener).await {
+                    Ok((stream, _)) => Ok(Box::new(stream) as Connection),
+                    Err(err) => Err(err),
+                },
+            };
+
+            match accepted {
+                Ok(connection) => return (connection, ()),
+                Err(err) => {
+                    eprintln!("accept error: {err}");
+                    tokio::time::sleep(ACCEPT_BACKOFF).await;
+                }
+            }
         }
-        Ok(_) => {
-            return Err(
-                format!("refusing to remove {}: it is not a socket", path.display()).into(),
-            );
+    }
+
+    fn local_addr(&self) -> io::Result<Self::Addr> {
+        return Ok(());
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        // Best effort: remove the Unix socket when the listener goes away.
+        if let Listener::Uds(_, path) = self
+            && let Ok(metadata) = std::fs::symlink_metadata(path.as_path())
+            && metadata.file_type().is_socket()
+        {
+            let _ = std::fs::remove_file(path.as_path());
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(err.into()),
     }
 }

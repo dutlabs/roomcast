@@ -54,7 +54,8 @@ cargo test --workspace
 src/config.rs           Config and Listen
 src/frappe.rs           Frappe config layer (JSON + FRAPPE_* env)
 src/server.rs           serve: Socket.IO, signals, shutdown
-src/server/listener.rs  bind/serve TCP and UDS, readiness, cleanup
+src/server/listener.rs  TCP/UDS Listener: bind, accept, cleanup
+src/server/redis.rs     Redis client: commands and pub/sub
 ```
 
 ## License
