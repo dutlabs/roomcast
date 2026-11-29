@@ -11,6 +11,7 @@ members = ["crates/cli4rs"]
 
 [dependencies]
 axum = "0.8"
+axum-unified-listener = "0.2"
 cli4rs = { path = "crates/cli4rs" }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde = { version = "1", features = ["derive"] }

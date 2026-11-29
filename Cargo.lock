@@ -155,6 +155,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "axum-unified-listener"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4b0d8cc3c453f7aebed9ce184fb82a4839196a8c118f6ca270321a0b67475395"
+dependencies = [
+ "axum",
+ "tokio",
+]
+
+[[package]]
 name = "backon"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -929,6 +939,7 @@ name = "roomcast"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "axum-unified-listener",
  "cli4rs",
  "redis",
  "serde",

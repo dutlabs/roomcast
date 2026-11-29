@@ -51,11 +51,11 @@ cargo test --workspace
 ## Layout
 
 ```
-src/config.rs           Config and Endpoint
+src/config.rs           Config
 src/frappe.rs           Frappe config layer (JSON + FRAPPE_* env)
 src/server.rs           serve: Socket.IO, signals, shutdown
-src/server/listener.rs  TCP/UDS Listener: bind, accept, cleanup
 src/server/redis.rs     Redis client: commands and pub/sub
+crates/cli4rs           vendored command-line support
 ```
 
 ## License

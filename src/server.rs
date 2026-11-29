@@ -2,19 +2,18 @@
 //!
 //! It serves Socket.IO over TCP or a Unix socket and stops on a signal.
 
-mod listener;
 mod redis;
 
 use std::io::Write;
 
 use axum::Router;
+use axum_unified_listener::Listener;
 use socketioxide::SocketIo;
 use socketioxide::extract::SocketRef;
 use tokio::signal::unix::{SignalKind, signal};
 
-use self::listener::Listener;
 use self::redis::Redis;
-use crate::{Config, Endpoint, Result};
+use crate::{Config, Result};
 
 /// Serves Socket.IO until a signal asks the server to stop.
 pub async fn serve(config: Config) -> Result {
@@ -45,11 +44,7 @@ pub async fn serve(config: Config) -> Result {
         io.close().await;
     };
 
-    let endpoint = config
-        .listen
-        .parse::<Endpoint>()
-        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidInput, err))?;
-    let listener = Listener::bind(&endpoint).await?;
+    let listener = Listener::bind(&config.listen).await?;
     println!("listening on {}", listener.address()?);
     std::io::stdout().flush()?;
 

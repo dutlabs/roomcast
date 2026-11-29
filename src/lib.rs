@@ -10,7 +10,7 @@ pub mod config;
 pub mod frappe;
 pub mod server;
 
-pub use config::{Config, DEFAULT_PORT, DEFAULT_REDIS, Endpoint};
+pub use config::{Config, DEFAULT_PORT, DEFAULT_REDIS};
 pub use frappe::FrappeConfig;
 pub use server::serve;
 
