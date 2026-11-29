@@ -17,7 +17,7 @@ cli::command! {
         config: Option<PathBuf> => (
             "-c,--config", "The Frappe config file",
         ),
-        listen: Option<Endpoint> => (
+        listen: Option<String> => (
             "-l,--listen", "The address to listen on (default 0.0.0.0:9000); use unix:/path for a Unix socket",
         ),
         redis: String => (
@@ -70,8 +70,17 @@ fn run(ctx: &mut cli::Context, args: &Args) -> Result {
 
 /// Applies the command-line overrides to the config.
 fn config_from_args(args: &Args, mut config: Config) -> Result<Config> {
+    // The CLI is the textual boundary: validate the address and store its
+    // canonical form; the local listener parses it again when it binds.
     if let Some(listen) = &args.listen {
-        config.listen = listen.clone();
+        let endpoint = listen.parse::<Endpoint>().map_err(|err| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid --listen: {err}"),
+            )
+        })?;
+
+        config.listen = endpoint.to_string();
     }
 
     if !args.redis.is_empty() {

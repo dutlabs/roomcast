@@ -14,7 +14,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use self::listener::Listener;
 use self::redis::Redis;
-use crate::{Config, Result};
+use crate::{Config, Endpoint, Result};
 
 /// Serves Socket.IO until a signal asks the server to stop.
 pub async fn serve(config: Config) -> Result {
@@ -45,7 +45,11 @@ pub async fn serve(config: Config) -> Result {
         io.close().await;
     };
 
-    let listener = Listener::bind(&config.listen).await?;
+    let endpoint = config
+        .listen
+        .parse::<Endpoint>()
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidInput, err))?;
+    let listener = Listener::bind(&endpoint).await?;
     println!("listening on {}", listener.address()?);
     std::io::stdout().flush()?;
 

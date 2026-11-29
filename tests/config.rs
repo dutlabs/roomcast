@@ -268,7 +268,7 @@ fn fails_on_an_invalid_listen() {
 
     assert!(!output.status.success());
     let text = String::from_utf8(output.stderr).unwrap();
-    assert!(text.contains("invalid value"));
+    assert!(text.contains("invalid --listen"));
 }
 
 #[test]

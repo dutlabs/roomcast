@@ -1,7 +1,7 @@
 //! The configuration of the roomcast server.
 
 use std::fmt;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -22,14 +22,6 @@ pub enum Endpoint {
     Tcp(SocketAddr),
     /// A Unix socket.
     Uds(PathBuf),
-}
-
-impl Endpoint {
-    /// Listens on all interfaces at this port.
-    fn tcp(port: u16) -> Endpoint {
-        let ip = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
-        return Endpoint::Tcp(SocketAddr::new(ip, port));
-    }
 }
 
 impl fmt::Display for Endpoint {
@@ -98,8 +90,8 @@ impl cli::Param for Endpoint {
 /// Config is what the roomcast server needs to run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Config {
-    /// Where the server listens.
-    pub listen: Endpoint,
+    /// Where the server listens: `IP:port`, `host:port` or `unix:/path`.
+    pub listen: String,
     /// The Redis URL, for the events and the auth secret.
     pub redis: String,
     /// The default site for localhost connections.
@@ -109,7 +101,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            listen: Endpoint::tcp(DEFAULT_PORT),
+            listen: format!("0.0.0.0:{DEFAULT_PORT}"),
             redis: DEFAULT_REDIS.to_string(),
             site: None,
         }
@@ -122,9 +114,9 @@ impl Config {
         let mut config = Config::default();
 
         if let Some(uds) = frappe.socketio_uds {
-            config.listen = Endpoint::Uds(uds);
+            config.listen = format!("unix:{}", uds.display());
         } else if let Some(port) = frappe.socketio_port {
-            config.listen = Endpoint::tcp(port);
+            config.listen = format!("0.0.0.0:{port}");
         }
 
         if let Some(redis) = frappe.redis_queue {
@@ -148,10 +140,7 @@ mod tests {
     fn defaults_to_tcp() {
         let config = Config::default();
 
-        assert_eq!(
-            config.listen,
-            Endpoint::Tcp(SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT)))
-        );
+        assert_eq!(config.listen, "0.0.0.0:9000");
         assert_eq!(config.redis, DEFAULT_REDIS);
         assert_eq!(config.site, None);
     }
@@ -165,10 +154,7 @@ mod tests {
             default_site: Some("a.localhost".to_string()),
         });
 
-        assert_eq!(
-            config.listen,
-            Endpoint::Uds(PathBuf::from("/tmp/roomcast.sock"))
-        );
+        assert_eq!(config.listen, "unix:/tmp/roomcast.sock");
         assert_eq!(config.redis, "redis://127.0.0.1:11001");
         assert_eq!(config.site.as_deref(), Some("a.localhost"));
     }
@@ -180,10 +166,7 @@ mod tests {
             ..FrappeConfig::default()
         });
 
-        assert_eq!(
-            config.listen,
-            Endpoint::Tcp(SocketAddr::from(([0, 0, 0, 0], 9001)))
-        );
+        assert_eq!(config.listen, "0.0.0.0:9001");
         assert_eq!(config.redis, DEFAULT_REDIS);
     }
 
