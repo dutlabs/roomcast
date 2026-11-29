@@ -3,20 +3,15 @@
 //! The command line builds the config and owns the Tokio runtime; it either
 //! prints the config or starts the server.
 
-use std::env;
-use std::io;
-use std::path::PathBuf;
-use std::process::ExitCode;
-
 #[cfg(not(unix))]
 compile_error!("this crate only supports Unix platforms");
+
+use std::path::PathBuf;
+use std::process::ExitCode;
 
 mod config;
 mod frappe;
 mod server;
-
-use crate::config::Config;
-use crate::frappe::FrappeConfig;
 
 /// Result is what roomcast returns: `()` on success, a boxed error otherwise.
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -46,10 +41,10 @@ cli::command! {
 
 /// Parses the process arguments and runs the program.
 fn main() -> ExitCode {
-    let stdout = &mut io::stdout().lock();
+    let stdout = &mut std::io::stdout().lock();
     let program = cli::program!();
 
-    if let Err(err) = program.run(env::args_os(), stdout) {
+    if let Err(err) = program.run(std::env::args_os(), stdout) {
         eprintln!("error: {err}");
         return ExitCode::FAILURE;
     }
@@ -60,9 +55,9 @@ fn main() -> ExitCode {
 /// Builds the config from the command line and starts the server.
 fn run(ctx: &mut cli::Context, args: &Args) -> Result {
     // Frappe's files and env become our Config; the CLI then refines it.
-    let frappe_config = FrappeConfig::load(args.config.as_deref())?;
-    let mapped_config = Config::from_frappe(frappe_config);
-    let server_config = Config::from_args(args, mapped_config)?;
+    let frappe_config = frappe::FrappeConfig::load(args.config.as_deref())?;
+    let mapped_config = config::Config::from_frappe(frappe_config);
+    let server_config = config::Config::from_args(args, mapped_config)?;
 
     // Print config requested: print it and exit instead of starting the server.
     if args.print_config {
