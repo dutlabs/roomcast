@@ -78,7 +78,6 @@ fn run(ctx: &mut cli::Context, args: &Args) -> Result {
         .with_writer(stderr)
         .with_ansi(stderr().is_terminal())
         .with_max_level(args.log_level.unwrap_or(Level::INFO))
-        // Logging is best effort: a closed stderr must not stop the server.
         .log_internal_errors(false)
         .try_init()
         .map_err(|err| format!("cannot install the log subscriber: {err}"))?;
