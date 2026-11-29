@@ -1,13 +1,16 @@
 //! The roomcast server.
 //!
-//! The command line builds the config and owns the Tokio runtime; it either
-//! prints the config or starts the server.
+//! The command line builds the config, owns the Tokio runtime and installs
+//! logging; it either prints the config or starts the server.
 
 #[cfg(not(unix))]
 compile_error!("this crate only supports Unix platforms");
 
+use std::io::{IsTerminal, stderr};
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+use tracing::Level;
 
 mod config;
 mod frappe;
@@ -25,6 +28,9 @@ cli::command! {
         ),
         listen: Option<String> => (
             "-l,--listen", "The address to listen on (default 0.0.0.0:9000); use unix:/path for a Unix socket",
+        ),
+        log_level: Option<Level> => (
+            "--log-level", "The log level: error, warn, info (default), debug, trace or 1-5",
         ),
         redis: String => (
             "-r,--redis", "The Redis URL (default redis://127.0.0.1:11311)",
@@ -52,7 +58,8 @@ fn main() -> ExitCode {
     return ExitCode::SUCCESS;
 }
 
-/// Builds the config from the command line and starts the server.
+/// Builds the config from the command line, installs logging and starts the
+/// server.
 fn run(ctx: &mut cli::Context, args: &Args) -> Result {
     // Frappe's files and env become our Config; the CLI then refines it.
     let frappe_config = frappe::FrappeConfig::load(args.config.as_deref())?;
@@ -64,6 +71,16 @@ fn run(ctx: &mut cli::Context, args: &Args) -> Result {
         writeln!(ctx, "{}", serde_json::to_string_pretty(&server_config)?)?;
         return Ok(());
     }
+
+    // Logging is process-wide: install it only when we are about to serve.
+    tracing_subscriber::fmt()
+        .with_max_level(args.log_level.unwrap_or(Level::INFO))
+        .with_writer(stderr)
+        .with_ansi(stderr().is_terminal())
+        // Logging is best effort: a closed stderr must not stop the server.
+        .log_internal_errors(false)
+        .try_init()
+        .map_err(|err| format!("cannot install the log subscriber: {err}"))?;
 
     // serve is async; the process owns the runtime.
     tokio::runtime::Builder::new_multi_thread()

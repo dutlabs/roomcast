@@ -14,15 +14,15 @@ fn start(args: &[&str]) -> (Child, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_roomcast"));
     command.env_clear();
     command.args(args);
-    command.stdout(Stdio::piped());
-    command.stderr(Stdio::inherit());
+    command.stdout(Stdio::inherit());
+    command.stderr(Stdio::piped());
 
     let mut child = command.spawn().expect("roomcast starts");
-    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
     let (sender, receiver) = mpsc::channel();
 
     thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
+        for line in BufReader::new(stderr).lines() {
             let Ok(line) = line else { break };
             if sender.send(line).is_err() {
                 break;
@@ -47,11 +47,14 @@ fn start(args: &[&str]) -> (Child, String) {
     return (child, output);
 }
 
-/// Reads the TCP address from the readiness line.
+/// Reads the TCP address from the readiness log line.
 fn tcp_address(output: &str) -> SocketAddr {
     output
         .lines()
-        .find_map(|line| line.strip_prefix("listening on "))
+        .find_map(|line| {
+            line.split_once("listening on ")
+                .map(|(_, address)| address.trim())
+        })
         .expect("a listening line")
         .parse()
         .expect("a TCP address")

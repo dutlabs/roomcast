@@ -53,3 +53,29 @@ fn prints_the_config_without_serving() {
     assert_eq!(printed["redis"], "redis://127.0.0.1:11311");
     assert_eq!(printed["site"], serde_json::Value::Null);
 }
+
+#[test]
+fn rejects_an_invalid_log_level() {
+    let output = Command::new(env!("CARGO_BIN_EXE_roomcast"))
+        .env_clear()
+        .args(["--log-level", "loud", "--print-config"])
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("invalid value 'loud'"), "{text}");
+    assert!(text.contains("--log-level"), "{text}");
+}
+
+#[test]
+fn accepts_a_numeric_log_level() {
+    let output = Command::new(env!("CARGO_BIN_EXE_roomcast"))
+        .env_clear()
+        .args(["--log-level", "3", "--print-config"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+}

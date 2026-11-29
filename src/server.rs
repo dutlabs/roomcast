@@ -4,13 +4,12 @@
 
 mod redis;
 
-use std::io::Write;
-
 use axum::Router;
 use axum_unified_listener::Listener;
 use socketioxide::SocketIo;
 use socketioxide::extract::SocketRef;
 use tokio::signal::unix::{SignalKind, signal};
+use tracing::info;
 
 use self::redis::Redis;
 use crate::Result;
@@ -37,21 +36,24 @@ pub(crate) async fn serve(config: Config) -> Result {
     let mut terminate = signal(SignalKind::terminate())?;
 
     let shutdown = async move {
-        tokio::select! {
-            _ = interrupt.recv() => {}
-            _ = terminate.recv() => {}
-        }
+        let received = tokio::select! {
+            _ = interrupt.recv() => "SIGINT",
+            _ = terminate.recv() => "SIGTERM",
+        };
 
+        info!("received {received}, shutting down");
         io.close().await;
     };
 
     let listener = Listener::bind(&config.listen).await?;
-    println!("listening on {}", listener.address()?);
-    std::io::stdout().flush()?;
+    // The bound address, not config.listen: port 0 gets an ephemeral one.
+    info!("listening on {}", listener.address()?);
 
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown)
         .await?;
+
+    info!("server stopped");
 
     return Ok(());
 }

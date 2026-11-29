@@ -11,8 +11,8 @@ roomcast targets Unix (Linux and macOS); Windows is not supported.
 ## Status
 
 Early. The command line, the Frappe config layer and the first server slice
-exist: Socket.IO over TCP or a Unix socket, with graceful shutdown. Redis and
-Frappe authentication come next.
+(Socket.IO over TCP or a Unix socket, with graceful shutdown and logging) exist.
+Redis and Frappe authentication come next.
 
 ## Usage
 
@@ -24,6 +24,9 @@ cargo run -- --print-config
 ```
 
 `--listen` accepts `host:port` or `unix:/path`.
+
+Logs go to stderr. `--log-level` accepts `error`, `warn`, `info` (the default),
+`debug`, `trace` or `1`–`5`; names are case-insensitive.
 
 The config is resolved in this order:
 
