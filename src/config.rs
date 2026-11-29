@@ -1,8 +1,10 @@
 //! The configuration of the roomcast server.
 
+use axum_unified_listener::Address;
 use serde::Serialize;
 
 use crate::frappe::FrappeConfig;
+use crate::{Args, Result};
 
 /// The default Socket.IO port, as Frappe's realtime uses.
 pub const DEFAULT_PORT: u16 = 9000;
@@ -51,6 +53,30 @@ impl Config {
         }
 
         return config;
+    }
+
+    /// Applies the command-line overrides to the config.
+    pub(crate) fn from_args(args: &Args, mut config: Config) -> Result<Config> {
+        if let Some(listen) = &args.listen {
+            let address = listen.parse::<Address>().map_err(|err| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("invalid --listen: {err}"),
+                )
+            })?;
+
+            config.listen = address.to_string();
+        }
+
+        if !args.redis.is_empty() {
+            config.redis = args.redis.clone();
+        }
+
+        if let Some(site) = &args.site {
+            config.site = Some(site.clone());
+        }
+
+        return Ok(config);
     }
 }
 
