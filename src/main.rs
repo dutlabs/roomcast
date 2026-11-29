@@ -74,9 +74,10 @@ fn run(ctx: &mut cli::Context, args: &Args) -> Result {
 
     // Logging is process-wide: install it only when we are about to serve.
     tracing_subscriber::fmt()
-        .with_max_level(args.log_level.unwrap_or(Level::INFO))
+        .with_target(false)
         .with_writer(stderr)
         .with_ansi(stderr().is_terminal())
+        .with_max_level(args.log_level.unwrap_or(Level::INFO))
         // Logging is best effort: a closed stderr must not stop the server.
         .log_internal_errors(false)
         .try_init()
