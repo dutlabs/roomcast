@@ -13,10 +13,11 @@ use socketioxide::extract::SocketRef;
 use tokio::signal::unix::{SignalKind, signal};
 
 use self::redis::Redis;
-use crate::{Config, Result};
+use crate::Result;
+use crate::config::Config;
 
 /// Serves Socket.IO until a signal asks the server to stop.
-pub async fn serve(config: Config) -> Result {
+pub(crate) async fn serve(config: Config) -> Result {
     // Assemble the app before serving: auth and events share Redis through the
     // Socket.IO state, and the Socket.IO layer is mounted in the axum router.
     let redis = Redis::new(&config.redis)?;

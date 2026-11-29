@@ -9,7 +9,19 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use axum_unified_listener::Address;
-use roomcast::{Config, FrappeConfig, Result};
+
+#[cfg(not(unix))]
+compile_error!("this crate only supports Unix platforms");
+
+mod config;
+mod frappe;
+mod server;
+
+use crate::config::Config;
+use crate::frappe::FrappeConfig;
+
+/// Result is what roomcast returns: `()` on success, a boxed error otherwise.
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 cli::command! {
     name: "roomcast",
@@ -64,7 +76,7 @@ fn run(ctx: &mut cli::Context, args: &Args) -> Result {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(roomcast::serve(server_config))?;
+        .block_on(server::serve(server_config))?;
 
     return Ok(());
 }
