@@ -260,6 +260,8 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 [[package]]
 name = "cli4rs"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a9a243644adcf5162e4ae68413648b38cedd5f5555d3b056defa70dfc31bf87"
 dependencies = [
  "clap",
 ]
