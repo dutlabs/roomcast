@@ -46,7 +46,6 @@ pub(crate) async fn serve(config: Config) -> Result {
     };
 
     let listener = Listener::bind(&config.listen).await?;
-    // The bound address, not config.listen: port 0 gets an ephemeral one.
     info!("listening on {}", listener.address()?);
 
     axum::serve(listener, router)
