@@ -27,10 +27,9 @@ pub(crate) async fn serve(config: Config) -> Result {
 
     let router = Router::new().layer(layer);
 
-    // Register namespaces before serving; auth will add middleware to the
-    // dynamic site namespace.
-    io.ns("/", on_connect);
-    io.dyn_ns("/{*site}", on_dyn_connect)?;
+    // Only site namespaces are served: `/` is not a Frappe site, so a client
+    // connecting to it gets "Invalid namespace". Auth will add middleware here.
+    io.dyn_ns("/{*site}", on_connect)?;
 
     // Install the handlers before reporting readiness: a signal sent just after
     // the startup line must be handled, not kill the process by default.
@@ -59,13 +58,10 @@ pub(crate) async fn serve(config: Config) -> Result {
     return Ok(());
 }
 
-/// Handles a client that connected to the default namespace.
-async fn on_connect(_socket: SocketRef) {}
-
 /// Handles a client that connected to a dynamic site namespace.
 ///
-/// The spike keeps the handler empty; the debug line proves it sees the
-/// namespace path parsed from `/{*site}`.
-async fn on_dyn_connect(socket: SocketRef) {
+/// The handler stays empty; the debug line proves it sees the namespace path
+/// parsed from `/{*site}`.
+async fn on_connect(socket: SocketRef) {
     debug!("socket connected to namespace {}", socket.ns());
 }

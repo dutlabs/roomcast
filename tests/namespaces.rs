@@ -39,7 +39,6 @@ async fn start() -> (SocketIo, SocketAddr, UnboundedReceiver<String>) {
         }
     };
 
-    io.ns("/", handler.clone());
     io.dyn_ns("/{*site}", handler).unwrap();
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -64,20 +63,14 @@ async fn connect(address: SocketAddr, namespace: &str) -> Client {
     let open = next_text(&mut client).await;
     assert!(open.starts_with('0'), "{open}");
 
-    let packet = match namespace {
-        "/" => "40".to_string(),
-        namespace => format!("40{namespace},"),
-    };
+    let packet = format!("40{namespace},");
     client
         .send(Message::Text(packet.into()))
         .await
         .unwrap();
 
     let ack = next_text(&mut client).await;
-    let expected = match namespace {
-        "/" => "40{".to_string(),
-        namespace => format!("40{namespace},"),
-    };
+    let expected = format!("40{namespace},");
     assert!(ack.starts_with(&expected), "{ack}");
 
     return client;
@@ -223,8 +216,7 @@ async fn broadcast_without_a_room_reaches_every_namespace() {
     let (io, address, mut events) = start().await;
     let mut a = connect(address, "/a.localhost").await;
     let mut b = connect(address, "/b.localhost").await;
-    let mut root = connect(address, "/").await;
-    connected(&mut events, &["/", "/a.localhost", "/b.localhost"]).await;
+    connected(&mut events, &["/a.localhost", "/b.localhost"]).await;
 
     for namespace in io.nsps() {
         namespace
@@ -233,7 +225,7 @@ async fn broadcast_without_a_room_reaches_every_namespace() {
             .unwrap();
     }
 
-    for client in [&mut a, &mut b, &mut root] {
+    for client in [&mut a, &mut b] {
         let packet = next_text(client).await;
         assert!(packet.contains("\"all\":true"), "{packet}");
     }

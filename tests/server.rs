@@ -166,14 +166,14 @@ fn read_packet(address: SocketAddr, sid: &str) -> String {
 }
 
 /// Polls until a Socket.IO packet arrives, answering Engine.IO pings.
-fn wait_for_packet(address: SocketAddr, sid: &str, expected: &str) {
+fn wait_for_packet(address: SocketAddr, sid: &str, expected: &str) -> String {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         assert!(Instant::now() < deadline, "no {expected} packet");
 
         for packet in read_packet(address, sid).split('\u{1e}') {
             if packet.starts_with(expected) {
-                return;
+                return packet.to_string();
             }
 
             if packet == "2" {
@@ -246,6 +246,26 @@ fn connects_to_a_dynamic_site_namespace() {
 
     // The handler logs the namespace it was connected to.
     wait_for_log(&server.lines, "socket connected to namespace /a.localhost");
+}
+
+#[test]
+fn rejects_the_default_namespace() {
+    let server = start(&["--listen", "127.0.0.1:0"]);
+    let address = tcp_address(&server.output);
+
+    let sid = session_id(&send_request(
+        address,
+        concat!(
+            "GET /socket.io/?EIO=4&transport=polling HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Connection: close\r\n",
+            "\r\n",
+        ),
+    ));
+
+    assert_eq!(post_packet(address, &sid, "40"), "ok");
+    let packet = wait_for_packet(address, &sid, "44");
+    assert!(packet.contains("Invalid namespace"), "{packet}");
 }
 
 #[test]
