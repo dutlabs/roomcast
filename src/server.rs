@@ -9,7 +9,7 @@ use axum_unified_listener::Listener;
 use socketioxide::SocketIo;
 use socketioxide::extract::SocketRef;
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::info;
+use tracing::{debug, info};
 
 use self::redis::Redis;
 use crate::Result;
@@ -27,8 +27,10 @@ pub(crate) async fn serve(config: Config) -> Result {
 
     let router = Router::new().layer(layer);
 
-    // Register namespaces before serving; auth will add the per-site ones here.
+    // Register namespaces before serving; auth will add middleware to the
+    // dynamic site namespace.
     io.ns("/", on_connect);
+    io.dyn_ns("/{*site}", on_dyn_connect)?;
 
     // Install the handlers before reporting readiness: a signal sent just after
     // the startup line must be handled, not kill the process by default.
@@ -59,3 +61,11 @@ pub(crate) async fn serve(config: Config) -> Result {
 
 /// Handles a client that connected to the default namespace.
 async fn on_connect(_socket: SocketRef) {}
+
+/// Handles a client that connected to a dynamic site namespace.
+///
+/// The spike keeps the handler empty; the debug line proves it sees the
+/// namespace path parsed from `/{*site}`.
+async fn on_dyn_connect(socket: SocketRef) {
+    debug!("socket connected to namespace {}", socket.ns());
+}

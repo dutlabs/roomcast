@@ -9,8 +9,50 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
+/// A running roomcast process; killed when dropped.
+struct Server {
+    child: Child,
+    output: String,
+    lines: mpsc::Receiver<String>,
+}
+
+impl Server {
+    /// Sends SIGTERM and waits for a clean exit.
+    fn terminate(mut self) {
+        let pid = self.child.id().to_string();
+        let status = Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .expect("kill runs");
+        assert!(status.success(), "kill -TERM failed");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                assert!(status.success(), "roomcast exited with {status}");
+                return;
+            }
+
+            assert!(
+                Instant::now() < deadline,
+                "roomcast did not exit after SIGTERM"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// Starts the binary and waits for the readiness line.
-fn start(args: &[&str]) -> (Child, String) {
+///
+/// The `lines` receiver keeps yielding stderr lines after the readiness line.
+fn start(args: &[&str]) -> Server {
     let mut command = Command::new(env!("CARGO_BIN_EXE_roomcast"));
     command.env_clear();
     command.args(args);
@@ -44,7 +86,11 @@ fn start(args: &[&str]) -> (Child, String) {
         }
     }
 
-    return (child, output);
+    return Server {
+        child,
+        output,
+        lines: receiver,
+    };
 }
 
 /// Reads the TCP address from the readiness log line.
@@ -58,6 +104,96 @@ fn tcp_address(output: &str) -> SocketAddr {
         .expect("a listening line")
         .parse()
         .expect("a TCP address")
+}
+
+/// Returns the body of a raw HTTP response.
+fn response_body(response: &str) -> &str {
+    return response
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body)
+        .expect("an HTTP response with a body");
+}
+
+/// Reads the session id from an Engine.IO polling handshake body.
+fn session_id(open: &str) -> String {
+    let open = open
+        .strip_prefix('0')
+        .expect("an Engine.IO open packet");
+    let open: serde_json::Value = serde_json::from_str(open).expect("an Engine.IO open packet");
+    return open["sid"]
+        .as_str()
+        .expect("a session id")
+        .to_string();
+}
+
+/// Sends one HTTP request over a new TCP connection and returns the body.
+fn send_request(address: SocketAddr, request: &str) -> String {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    return response_body(&response).to_string();
+}
+
+/// Posts one Socket.IO packet to an Engine.IO polling session.
+fn post_packet(address: SocketAddr, sid: &str, packet: &str) -> String {
+    let request = format!(
+        "POST /socket.io/?EIO=4&transport=polling&sid={sid} HTTP/1.1\r\n\
+         Host: localhost\r\n\
+         Content-Type: text/plain; charset=UTF-8\r\n\
+         Content-Length: {}\r\n\
+         Connection: close\r\n\
+         \r\n\
+         {packet}",
+        packet.len()
+    );
+    return send_request(address, &request);
+}
+
+/// Reads the next Socket.IO packet of an Engine.IO polling session.
+fn read_packet(address: SocketAddr, sid: &str) -> String {
+    let request = format!(
+        "GET /socket.io/?EIO=4&transport=polling&sid={sid} HTTP/1.1\r\n\
+         Host: localhost\r\n\
+         Connection: close\r\n\
+         \r\n"
+    );
+    return send_request(address, &request);
+}
+
+/// Polls until a Socket.IO packet arrives, answering Engine.IO pings.
+fn wait_for_packet(address: SocketAddr, sid: &str, expected: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        assert!(Instant::now() < deadline, "no {expected} packet");
+
+        for packet in read_packet(address, sid).split('\u{1e}') {
+            if packet.starts_with(expected) {
+                return;
+            }
+
+            if packet == "2" {
+                let _ = post_packet(address, sid, "3");
+            }
+        }
+    }
+}
+
+/// Waits for a stderr line containing `needle`.
+fn wait_for_log(lines: &mpsc::Receiver<String>, needle: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match lines.recv_timeout(remaining) {
+            Ok(line) if line.contains(needle) => return,
+            Ok(_) => (),
+            Err(_) => panic!("roomcast did not log \"{needle}\""),
+        }
+    }
 }
 
 /// Performs the Engine.IO polling handshake and returns the raw response.
@@ -75,40 +211,10 @@ fn handshake(stream: &mut (impl Read + Write)) -> String {
     return response;
 }
 
-/// Kills the process without a graceful shutdown.
-fn stop(mut child: Child) {
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-/// Sends SIGTERM and waits for a clean exit.
-fn terminate(mut child: Child) {
-    let pid = child.id().to_string();
-    let status = Command::new("kill")
-        .args(["-TERM", &pid])
-        .status()
-        .expect("kill runs");
-    assert!(status.success(), "kill -TERM failed");
-
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            assert!(status.success(), "roomcast exited with {status}");
-            return;
-        }
-
-        assert!(
-            Instant::now() < deadline,
-            "roomcast did not exit after SIGTERM"
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn serves_the_engine_io_handshake_over_tcp() {
-    let (child, output) = start(&["--listen", "127.0.0.1:0"]);
-    let address = tcp_address(&output);
+    let server = start(&["--listen", "127.0.0.1:0"]);
+    let address = tcp_address(&server.output);
 
     let mut stream = TcpStream::connect(address).unwrap();
     stream
@@ -118,8 +224,28 @@ fn serves_the_engine_io_handshake_over_tcp() {
 
     assert!(response.contains("\"sid\""), "{response}");
     assert!(response.contains("\"upgrades\""), "{response}");
+}
 
-    stop(child);
+#[test]
+fn connects_to_a_dynamic_site_namespace() {
+    let server = start(&["--listen", "127.0.0.1:0", "--log-level", "debug"]);
+    let address = tcp_address(&server.output);
+
+    let sid = session_id(&send_request(
+        address,
+        concat!(
+            "GET /socket.io/?EIO=4&transport=polling HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Connection: close\r\n",
+            "\r\n",
+        ),
+    ));
+
+    assert_eq!(post_packet(address, &sid, "40/a.localhost,"), "ok");
+    wait_for_packet(address, &sid, "40/a.localhost,");
+
+    // The handler logs the namespace it was connected to.
+    wait_for_log(&server.lines, "socket connected to namespace /a.localhost");
 }
 
 #[test]
@@ -129,9 +255,9 @@ fn serves_the_engine_io_handshake_over_uds_and_removes_the_socket() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("roomcast.sock");
     let listen = format!("unix:{}", path.display());
-    let (child, output) = start(&["--listen", &listen]);
+    let server = start(&["--listen", &listen]);
 
-    assert!(output.contains(&listen), "{output}");
+    assert!(server.output.contains(&listen), "{}", server.output);
     assert!(path.exists());
 
     let mut stream = UnixStream::connect(&path).unwrap();
@@ -141,7 +267,7 @@ fn serves_the_engine_io_handshake_over_uds_and_removes_the_socket() {
     let response = handshake(&mut stream);
     assert!(response.contains("\"sid\""), "{response}");
 
-    terminate(child);
+    server.terminate();
     assert!(!path.exists(), "the Unix socket was not removed");
 }
 
