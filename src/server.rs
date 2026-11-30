@@ -61,6 +61,10 @@ impl OpenDocuments {
             .unwrap()
             .retain(|(dt, dn)| dt.as_str() != doctype || dn.as_str() != docname);
     }
+
+    fn take(&self) -> Vec<(String, String)> {
+        return std::mem::take(&mut *self.0.lock().unwrap());
+    }
 }
 
 /// Serves Socket.IO until a signal asks the server to stop.
@@ -235,7 +239,7 @@ async fn on_doc_open(
     let room = open_doc_room(&doctype, &docname);
 
     if rooms::joined(&socket, &room) {
-        notify_subscribed_doc_users(&socket, &doctype, &docname).await;
+        notify_doc_viewers(&socket, &doctype, &docname).await;
         return;
     }
 
@@ -247,7 +251,7 @@ async fn on_doc_open(
     rooms::join(&socket, room, "doc_open");
     documents.add(&doctype, &docname);
 
-    notify_subscribed_doc_users(&socket, &doctype, &docname).await;
+    notify_doc_viewers(&socket, &doctype, &docname).await;
 }
 
 async fn on_doc_close(
@@ -258,11 +262,11 @@ async fn on_doc_close(
     rooms::leave(&socket, open_doc_room(&doctype, &docname), "doc_close");
     documents.remove(&doctype, &docname);
 
-    notify_subscribed_doc_users(&socket, &doctype, &docname).await;
+    notify_doc_viewers(&socket, &doctype, &docname).await;
 }
 
 /// TODO: emit `doc_viewers` to the clients in the open document room.
-async fn notify_subscribed_doc_users(_socket: &SocketRef, doctype: &str, docname: &str) {
+async fn notify_doc_viewers(_socket: &SocketRef, doctype: &str, docname: &str) {
     debug!("TODO notify doc viewers: {doctype}/{docname}");
 }
 
@@ -272,10 +276,18 @@ async fn notify_subscribed_doc_users(_socket: &SocketRef, doctype: &str, docname
 
 /// Single disconnect handler: socketioxide replaces duplicate registrations,
 /// so the document and flow cleanups are called from here.
-async fn on_disconnect(socket: SocketRef, reason: DisconnectReason) {
+async fn on_disconnect(
+    socket: SocketRef,
+    reason: DisconnectReason,
+    Extension(documents): Extension<OpenDocuments>,
+) {
     info!("Socket.IO disconnected: {} {}", socket.id, reason);
 
-    // notify_disconnected_documents(&socket);
+    // The socket is leaving every open document; notify the remaining viewers.
+    for (doctype, docname) in documents.take() {
+        notify_doc_viewers(&socket, &doctype, &docname).await;
+    }
+
     // flow::release_all(&socket);
 }
 
@@ -293,5 +305,17 @@ mod tests {
 
         documents.remove("Task", "abc");
         assert!(documents.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn takes_open_documents_on_disconnect() {
+        let documents = OpenDocuments::default();
+
+        documents.add("Task", "abc");
+        assert_eq!(
+            documents.take(),
+            vec![("Task".to_string(), "abc".to_string())]
+        );
+        assert!(documents.take().is_empty());
     }
 }
