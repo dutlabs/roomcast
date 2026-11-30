@@ -5,12 +5,22 @@ pub(super) fn doctype_room(doctype: &str) -> String {
     return format!("doctype:{doctype}");
 }
 
+/// Room for the progress events of a task.
+pub(super) fn task_room(task_id: &str) -> String {
+    return format!("task_progress:{task_id}");
+}
+
 #[cfg(test)]
 mod tests {
-    use super::doctype_room;
+    use super::{doctype_room, task_room};
 
     #[test]
     fn names_the_doctype_room() {
         assert_eq!(doctype_room("Task"), "doctype:Task");
+    }
+
+    #[test]
+    fn names_the_task_room() {
+        assert_eq!(task_room("abc"), "task_progress:abc");
     }
 }

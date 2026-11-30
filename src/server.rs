@@ -19,7 +19,7 @@ use tracing::{debug, info};
 
 use self::auth::{Identity, authenticate};
 use self::redis::Redis;
-use self::rooms::doctype_room;
+use self::rooms::{doctype_room, task_room};
 use crate::Result;
 use crate::config::Config;
 
@@ -199,16 +199,22 @@ async fn on_doc_close(Data((doctype, docname)): Data<(String, String)>) {
     debug!("TODO doc_close: {doctype}/{docname}");
 }
 
-async fn on_task_subscribe(Data(task_id): Data<String>) {
-    debug!("TODO task_subscribe: {task_id}");
+async fn on_task_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
+    let room = task_room(&task_id);
+    socket.join(room.clone());
+    debug!("task_subscribe: joined {room}");
 }
 
-async fn on_task_unsubscribe(Data(task_id): Data<String>) {
-    debug!("TODO task_unsubscribe: {task_id}");
+async fn on_task_unsubscribe(socket: SocketRef, Data(task_id): Data<String>) {
+    let room = task_room(&task_id);
+    socket.leave(room.clone());
+    debug!("task_unsubscribe: left {room}");
 }
 
-async fn on_progress_subscribe(Data(task_id): Data<String>) {
-    debug!("TODO progress_subscribe: {task_id}");
+async fn on_progress_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
+    let room = task_room(&task_id);
+    socket.join(room.clone());
+    debug!("progress_subscribe: joined {room}");
 }
 
 // Flow handlers, commented until the Redis-backed flow subsystem exists.
