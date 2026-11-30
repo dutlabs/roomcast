@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum_unified_listener::Listener;
 use socketioxide::SocketIo;
-use socketioxide::extract::{Data, Extension, SocketRef};
+use socketioxide::extract::{Data, Extension, SocketRef, State};
 use socketioxide::handler::ConnectHandler;
 use socketioxide::socket::DisconnectReason;
 use tokio::signal::unix::{SignalKind, signal};
@@ -108,6 +108,8 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     socket.on("open_in_editor", on_open_in_editor);
     socket.on("ping", on_ping);
 
+    // Doc and doctype handlers must check permissions before joining rooms,
+    // like Frappe's socket.has_permission; the check is not implemented yet.
     socket.on("doctype_subscribe", on_doctype_subscribe);
     socket.on("doctype_unsubscribe", on_doctype_unsubscribe);
 
@@ -144,12 +146,39 @@ async fn on_ping(socket: SocketRef) {
     socket.emit("pong", &()).ok();
 }
 
-async fn on_doctype_subscribe(data: Data<String>) {
-    debug!("TODO doctype_subscribe: {}", data.0);
+async fn on_doctype_subscribe(
+    socket: SocketRef,
+    data: Data<String>,
+    Extension(identity): Extension<Identity>,
+    State(state): State<ServerState>,
+) {
+    let doctype = &data.0;
+    let docroom = format!("doctype:{doctype}");
+
+    // Already joined: skip the permission check and the duplicate join.
+    if socket
+        .rooms()
+        .iter()
+        .any(|joined| joined.as_ref() == docroom.as_str())
+    {
+        debug!("doctype_subscribe: already joined {docroom}");
+        return;
+    }
+
+    // Frappe's socket.has_permission; it always allows until the call exists.
+    if !auth::has_permission(&state, &identity, doctype, None).await {
+        debug!("doctype_subscribe denied: {doctype}");
+        return;
+    }
+
+    socket.join(docroom.clone());
+    debug!("doctype_subscribe: joined {docroom}");
 }
 
-async fn on_doctype_unsubscribe(data: Data<String>) {
-    debug!("TODO doctype_unsubscribe: {}", data.0);
+async fn on_doctype_unsubscribe(socket: SocketRef, data: Data<String>) {
+    let docroom = format!("doctype:{}", data.0);
+    socket.leave(docroom.clone());
+    debug!("doctype_unsubscribe: left {docroom}");
 }
 
 async fn on_doc_subscribe(data: Data<(String, String)>) {
