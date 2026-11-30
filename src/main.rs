@@ -13,7 +13,6 @@ use std::process::ExitCode;
 use tracing::Level;
 
 mod config;
-mod frappe;
 mod server;
 
 /// Result is what roomcast returns: `()` on success, a boxed error otherwise.
@@ -62,7 +61,7 @@ fn main() -> ExitCode {
 /// server.
 fn run(ctx: &mut cli::Context, args: &Args) -> Result {
     // Frappe's files and env become our Config; the CLI then refines it.
-    let frappe_config = frappe::FrappeConfig::load(args.config.as_deref())?;
+    let frappe_config = config::FrappeConfig::load(args.config.as_deref())?;
     let mapped_config = config::Config::from_frappe(frappe_config);
     let server_config = config::Config::from_args(args, mapped_config)?;
 

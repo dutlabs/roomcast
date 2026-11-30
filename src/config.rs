@@ -1,9 +1,12 @@
 //! The configuration of the roomcast server.
 
+mod frappe;
+
 use axum_unified_listener::Address;
 use serde::Serialize;
 
-use crate::frappe::FrappeConfig;
+pub use self::frappe::FrappeConfig;
+
 use crate::{Args, Result};
 
 /// The default Socket.IO port, as Frappe's realtime uses.
