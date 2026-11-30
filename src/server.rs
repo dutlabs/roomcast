@@ -5,6 +5,8 @@
 mod auth;
 mod redis;
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum_unified_listener::Listener;
 use socketioxide::SocketIo;
@@ -19,14 +21,35 @@ use self::redis::Redis;
 use crate::Result;
 use crate::config::Config;
 
+/// Shared state for authentication and client handlers.
+#[derive(Clone)]
+pub(in crate::server) struct ServerState {
+    #[expect(
+        dead_code,
+        reason = "auth and handlers read this state in the next slices"
+    )]
+    pub(in crate::server) config: Arc<Config>,
+    #[expect(
+        dead_code,
+        reason = "auth and handlers read this state in the next slices"
+    )]
+    pub(in crate::server) redis: Redis,
+}
+
 /// Serves Socket.IO until a signal asks the server to stop.
 pub(crate) async fn serve(config: Config) -> Result {
+    let config = Arc::new(config);
+
     // Assemble the app before serving: auth and events share Redis through the
     // Socket.IO state, and the Socket.IO layer is mounted in the axum router.
     let redis = Redis::new(&config.redis)?;
+    let state = ServerState {
+        config: Arc::clone(&config),
+        redis,
+    };
 
     let (layer, io) = SocketIo::builder()
-        .with_state(redis)
+        .with_state(state)
         .build_layer();
 
     let router = Router::new().layer(layer);
