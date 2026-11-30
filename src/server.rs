@@ -143,6 +143,7 @@ async fn on_open_in_editor(data: Data<serde_json::Value>) {
 
 /// Answers a client `ping` with `pong`.
 async fn on_ping(socket: SocketRef) {
+    debug!("ping from {}", socket.id);
     socket.emit("pong", &()).ok();
 }
 
