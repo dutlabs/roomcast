@@ -9,6 +9,7 @@ use tracing::{debug, info};
 use super::ServerState;
 use super::auth::{self, Identity};
 use super::rooms::{self, doc_room, doctype_room, open_doc_room, task_room, user_room};
+use super::rooms::{SITE_ROOM, WEBSITE_ROOM};
 
 /// Documents currently open on a socket.
 #[derive(Clone, Default)]
@@ -47,11 +48,11 @@ pub(super) async fn on_connect(socket: SocketRef, Extension(identity): Extension
     socket.join(user_room(&identity.user_name));
 
     // Namespace room shared by every client of this site.
-    socket.join("website");
+    socket.join(WEBSITE_ROOM);
 
     // Site-wide namespace room, for System Users only.
     if identity.user_type == "System User" {
-        socket.join("all");
+        socket.join(SITE_ROOM);
     }
 
     // Client events from Frappe's on_connection and frappe_handlers.

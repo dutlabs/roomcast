@@ -26,6 +26,12 @@ pub(super) fn leave(socket: &SocketRef, room: String, event: &str) {
     socket.leave(room);
 }
 
+/// Room shared by every client of a site.
+pub(super) const WEBSITE_ROOM: &str = "website";
+
+/// Room for the System Users of a site.
+pub(super) const SITE_ROOM: &str = "all";
+
 /// Private room of a user.
 pub(super) fn user_room(user: &str) -> String {
     return format!("user:{user}");
