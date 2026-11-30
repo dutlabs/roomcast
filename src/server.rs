@@ -265,9 +265,41 @@ async fn on_doc_close(
     notify_doc_viewers(&socket, &doctype, &docname).await;
 }
 
-/// TODO: emit `doc_viewers` to the clients in the open document room.
-async fn notify_doc_viewers(_socket: &SocketRef, doctype: &str, docname: &str) {
-    debug!("TODO notify doc viewers: {doctype}/{docname}");
+/// Emits `doc_viewers` to the clients viewing an open document.
+async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
+    let room = open_doc_room(doctype, docname);
+    let self_user = socket
+        .extensions
+        .get::<Identity>()
+        .map(|identity| identity.user_name);
+
+    let mut users = Vec::new();
+    for peer in socket.within(room.clone()).sockets() {
+        if let Some(identity) = peer.extensions.get::<Identity>()
+            && !users.contains(&identity.user_name)
+        {
+            users.push(identity.user_name);
+        }
+    }
+
+    // Do not notify a lone viewer about themselves.
+    if users.len() == 1 && self_user.as_deref() == Some(users[0].as_str()) {
+        return;
+    }
+
+    debug!("doc_viewers: {doctype}/{docname} -> {users:?}");
+
+    let payload = serde_json::json!({
+        "doctype": doctype,
+        "docname": docname,
+        "users": users,
+    });
+
+    socket
+        .within(room)
+        .emit("doc_viewers", &payload)
+        .await
+        .ok();
 }
 
 // Flow handlers, commented until the Redis-backed flow subsystem exists.
