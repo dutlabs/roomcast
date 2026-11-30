@@ -109,15 +109,13 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     socket.on("open_in_editor", on_open_in_editor);
     socket.on("ping", on_ping);
 
-    // Doc and doctype handlers must check permissions before joining rooms,
-    // like Frappe's socket.has_permission; the check is not implemented yet.
-    socket.on("doctype_subscribe", on_doctype_subscribe);
-    socket.on("doctype_unsubscribe", on_doctype_unsubscribe);
-
     socket.on("doc_subscribe", on_doc_subscribe);
     socket.on("doc_unsubscribe", on_doc_unsubscribe);
     socket.on("doc_open", on_doc_open);
     socket.on("doc_close", on_doc_close);
+
+    socket.on("doctype_subscribe", on_doctype_subscribe);
+    socket.on("doctype_unsubscribe", on_doctype_unsubscribe);
 
     socket.on("task_subscribe", on_task_subscribe);
     socket.on("task_unsubscribe", on_task_unsubscribe);
@@ -138,6 +136,22 @@ async fn on_open_in_editor(Data(data): Data<serde_json::Value>) {
 async fn on_ping(socket: SocketRef) {
     debug!("ping from {}", socket.id);
     socket.emit("pong", &()).ok();
+}
+
+async fn on_doc_subscribe(Data((doctype, docname)): Data<(String, String)>) {
+    debug!("TODO doc_subscribe: {doctype}/{docname}");
+}
+
+async fn on_doc_unsubscribe(Data((doctype, docname)): Data<(String, String)>) {
+    debug!("TODO doc_unsubscribe: {doctype}/{docname}");
+}
+
+async fn on_doc_open(Data((doctype, docname)): Data<(String, String)>) {
+    debug!("TODO doc_open: {doctype}/{docname}");
+}
+
+async fn on_doc_close(Data((doctype, docname)): Data<(String, String)>) {
+    debug!("TODO doc_close: {doctype}/{docname}");
 }
 
 async fn on_doctype_subscribe(
@@ -172,22 +186,6 @@ async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) 
     let room = doctype_room(&doctype);
     debug!("doctype_unsubscribe: leaving {room}");
     socket.leave(room);
-}
-
-async fn on_doc_subscribe(Data((doctype, docname)): Data<(String, String)>) {
-    debug!("TODO doc_subscribe: {doctype}/{docname}");
-}
-
-async fn on_doc_unsubscribe(Data((doctype, docname)): Data<(String, String)>) {
-    debug!("TODO doc_unsubscribe: {doctype}/{docname}");
-}
-
-async fn on_doc_open(Data((doctype, docname)): Data<(String, String)>) {
-    debug!("TODO doc_open: {doctype}/{docname}");
-}
-
-async fn on_doc_close(Data((doctype, docname)): Data<(String, String)>) {
-    debug!("TODO doc_close: {doctype}/{docname}");
 }
 
 async fn on_task_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
