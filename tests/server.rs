@@ -243,9 +243,23 @@ fn connects_to_a_dynamic_site_namespace() {
 
     assert_eq!(post_packet(address, &sid, "40/a.localhost,"), "ok");
     wait_for_packet(address, &sid, "40/a.localhost,");
+    wait_for_log(&server.lines, "Socket.IO connected: /a.localhost");
 
-    // The handler logs the namespace it was connected to.
-    wait_for_log(&server.lines, "socket connected to namespace /a.localhost");
+    assert_eq!(
+        post_packet(address, &sid, "42/a.localhost,[\"ping\"]"),
+        "ok"
+    );
+    let pong = wait_for_packet(address, &sid, "42/a.localhost,");
+    assert!(pong.contains("\"pong\""), "{pong}");
+
+    assert_eq!(
+        post_packet(address, &sid, "42/a.localhost,[\"whoami\"]"),
+        "ok"
+    );
+    wait_for_log(
+        &server.lines,
+        "whoami: user_name=Guest, user_type=Website User",
+    );
 }
 
 #[test]

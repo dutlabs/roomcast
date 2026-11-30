@@ -2,15 +2,19 @@
 //!
 //! It serves Socket.IO over TCP or a Unix socket and stops on a signal.
 
+mod auth;
 mod redis;
 
 use axum::Router;
 use axum_unified_listener::Listener;
 use socketioxide::SocketIo;
-use socketioxide::extract::SocketRef;
+use socketioxide::extract::{Data, Extension, SocketRef};
+use socketioxide::handler::ConnectHandler;
+use socketioxide::socket::DisconnectReason;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::{debug, info};
 
+use self::auth::{Identity, authenticate};
 use self::redis::Redis;
 use crate::Result;
 use crate::config::Config;
@@ -28,8 +32,9 @@ pub(crate) async fn serve(config: Config) -> Result {
     let router = Router::new().layer(layer);
 
     // Only site namespaces are served: `/` is not a Frappe site, so a client
-    // connecting to it gets "Invalid namespace". Auth will add middleware here.
-    io.dyn_ns("/{*site}", on_connect)?;
+    // connecting to it gets "Invalid namespace". The temporary authenticate
+    // middleware fills the Guest identity; real auth replaces it.
+    io.dyn_ns("/{*site}", on_connect.with(authenticate))?;
 
     // Install the handlers before reporting readiness: a signal sent just after
     // the startup line must be handled, not kill the process by default.
@@ -46,9 +51,11 @@ pub(crate) async fn serve(config: Config) -> Result {
         io.close().await;
     };
 
+    // Bind before the readiness line so it reports the effective address.
     let listener = Listener::bind(&config.listen).await?;
     info!("listening on {}", listener.address()?);
 
+    // Serve until a signal closes the Socket.IO layer and axum drains.
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown)
         .await?;
@@ -59,9 +66,106 @@ pub(crate) async fn serve(config: Config) -> Result {
 }
 
 /// Handles a client that connected to a dynamic site namespace.
-///
-/// The handler stays empty; the debug line proves it sees the namespace path
-/// parsed from `/{*site}`.
-async fn on_connect(socket: SocketRef) {
-    debug!("socket connected to namespace {}", socket.ns());
+async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>) {
+    info!("Socket.IO connected: {}", socket.ns());
+
+    // Private namespace room used by publish_realtime(user=...).
+    socket.join(format!("user:{}", identity.user_name));
+
+    // Namespace room shared by every client of this site.
+    socket.join("website");
+
+    // Site-wide namespace room, for System Users only.
+    if identity.user_type == "System User" {
+        socket.join("all");
+    }
+
+    // Client events from Frappe's on_connection and frappe_handlers.
+    socket.on("whoami", on_whoami);
+    socket.on("open_in_editor", on_open_in_editor);
+    socket.on("ping", on_ping);
+
+    socket.on("doctype_subscribe", on_doctype_subscribe);
+    socket.on("doctype_unsubscribe", on_doctype_unsubscribe);
+
+    socket.on("doc_subscribe", on_doc_subscribe);
+    socket.on("doc_unsubscribe", on_doc_unsubscribe);
+    socket.on("doc_open", on_doc_open);
+    socket.on("doc_close", on_doc_close);
+
+    socket.on("task_subscribe", on_task_subscribe);
+    socket.on("task_unsubscribe", on_task_unsubscribe);
+    socket.on("progress_subscribe", on_progress_subscribe);
+
+    // Flow handlers: a separate Redis-backed subsystem, not implemented yet.
+    // socket.on("flow:subscribe", on_flow_subscribe);
+    // socket.on("flow:unsubscribe", on_flow_unsubscribe);
+
+    socket.on_disconnect(on_disconnect);
+}
+
+/// Logs the identity collected by `authenticate`.
+async fn on_whoami(Extension(identity): Extension<Identity>) {
+    debug!(
+        "whoami: user_name={}, user_type={}",
+        identity.user_name, identity.user_type
+    );
+}
+
+async fn on_open_in_editor(data: Data<serde_json::Value>) {
+    debug!("TODO open_in_editor: {:?}", data.0);
+}
+
+/// Answers a client `ping` with `pong`.
+async fn on_ping(socket: SocketRef) {
+    socket.emit("pong", &()).ok();
+}
+
+async fn on_doctype_subscribe(data: Data<String>) {
+    debug!("TODO doctype_subscribe: {}", data.0);
+}
+
+async fn on_doctype_unsubscribe(data: Data<String>) {
+    debug!("TODO doctype_unsubscribe: {}", data.0);
+}
+
+async fn on_doc_subscribe(data: Data<(String, String)>) {
+    debug!("TODO doc_subscribe: {:?}", data.0);
+}
+
+async fn on_doc_unsubscribe(data: Data<(String, String)>) {
+    debug!("TODO doc_unsubscribe: {:?}", data.0);
+}
+
+async fn on_doc_open(data: Data<(String, String)>) {
+    debug!("TODO doc_open: {:?}", data.0);
+}
+
+async fn on_doc_close(data: Data<(String, String)>) {
+    debug!("TODO doc_close: {:?}", data.0);
+}
+
+async fn on_task_subscribe(data: Data<String>) {
+    debug!("TODO task_subscribe: {}", data.0);
+}
+
+async fn on_task_unsubscribe(data: Data<String>) {
+    debug!("TODO task_unsubscribe: {}", data.0);
+}
+
+async fn on_progress_subscribe(data: Data<String>) {
+    debug!("TODO progress_subscribe: {}", data.0);
+}
+
+// Flow handlers, commented until the Redis-backed flow subsystem exists.
+// async fn on_flow_subscribe(data: Data<serde_json::Value>, ack: Ack) {}
+// async fn on_flow_unsubscribe(data: Data<String>) {}
+
+/// Single disconnect handler: socketioxide replaces duplicate registrations,
+/// so the document and flow cleanups are called from here.
+async fn on_disconnect(socket: SocketRef, reason: DisconnectReason) {
+    info!("Socket.IO disconnected: {} {}", socket.id, reason);
+
+    // notify_disconnected_documents(&socket);
+    // flow::release_all(&socket);
 }
