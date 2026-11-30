@@ -19,7 +19,7 @@ use tracing::{debug, info};
 
 use self::auth::{Identity, authenticate};
 use self::redis::Redis;
-use self::rooms::{doctype_room, task_room};
+use self::rooms::{doc_room, doctype_room, task_room};
 use crate::Result;
 use crate::config::Config;
 
@@ -138,12 +138,38 @@ async fn on_ping(socket: SocketRef) {
     socket.emit("pong", &()).ok();
 }
 
-async fn on_doc_subscribe(Data((doctype, docname)): Data<(String, String)>) {
-    debug!("TODO doc_subscribe: {doctype}/{docname}");
+async fn on_doc_subscribe(
+    socket: SocketRef,
+    Data((doctype, docname)): Data<(String, String)>,
+    Extension(identity): Extension<Identity>,
+    State(state): State<ServerState>,
+) {
+    let room = doc_room(&doctype, &docname);
+
+    // Already joined: skip the permission check and the duplicate join.
+    if socket
+        .rooms()
+        .iter()
+        .any(|joined| joined.as_ref() == room)
+    {
+        debug!("doc_subscribe: already joined {room}");
+        return;
+    }
+
+    // Frappe's socket.has_permission(doctype, docname).
+    if !auth::has_permission(&state, &identity, &doctype, Some(docname.as_str())).await {
+        debug!("doc_subscribe denied: {doctype}/{docname}");
+        return;
+    }
+
+    debug!("doc_subscribe: joining {room}");
+    socket.join(room);
 }
 
-async fn on_doc_unsubscribe(Data((doctype, docname)): Data<(String, String)>) {
-    debug!("TODO doc_unsubscribe: {doctype}/{docname}");
+async fn on_doc_unsubscribe(socket: SocketRef, Data((doctype, docname)): Data<(String, String)>) {
+    let room = doc_room(&doctype, &docname);
+    debug!("doc_unsubscribe: leaving {room}");
+    socket.leave(room);
 }
 
 async fn on_doc_open(Data((doctype, docname)): Data<(String, String)>) {
