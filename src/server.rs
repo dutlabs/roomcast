@@ -3,6 +3,7 @@
 //! It serves Socket.IO over TCP or a Unix socket and stops on a signal.
 
 mod auth;
+mod bridge;
 mod flow_handlers;
 mod handlers;
 mod redis;
@@ -43,14 +44,16 @@ pub(in crate::server) struct ServerState {
 pub(crate) async fn serve(config: Config) -> Result {
     let config = Arc::new(config);
 
-    // Assemble the app before serving: auth and events share Redis through the
-    // Socket.IO state, and the Socket.IO layer is mounted in the axum router.
+    // One Redis client, shared by the server state and the event bridge.
     let redis = Redis::new(&config.redis)?;
+
+    // What authentication and client handlers can reach from a socket.
     let state = ServerState {
         config: Arc::clone(&config),
-        redis,
+        redis: redis.clone(),
     };
 
+    // `io` manages namespaces and rooms; `layer` plugs Socket.IO into HTTP.
     let (layer, io) = SocketIo::builder()
         .with_state(state)
         .build_layer();
@@ -66,6 +69,10 @@ pub(crate) async fn serve(config: Config) -> Result {
     // middleware fills the Guest identity; real auth replaces it.
     io.dyn_ns("/{*site}", on_connect.with(authenticate))?;
 
+    // A background task subscribes to Redis, receives the messages Frappe
+    // publishes there and delivers them to Socket.IO.
+    let bridge = bridge::run(redis, io.clone());
+
     // Install the handlers before reporting readiness: a signal sent just after
     // the startup line must be handled, not kill the process by default.
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -78,6 +85,7 @@ pub(crate) async fn serve(config: Config) -> Result {
         };
 
         info!("received {received}, shutting down");
+        bridge.abort();
         io.close().await;
     };
 

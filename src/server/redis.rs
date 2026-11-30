@@ -7,19 +7,12 @@ use crate::Result;
 
 /// Redis is the connection used by the server for commands and pub/sub.
 #[derive(Clone)]
-#[expect(
-    dead_code,
-    reason = "auth and events use this layer in the next slices"
-)]
 pub(super) struct Redis {
     client: Client,
+    #[expect(dead_code, reason = "only get and publish read it, both still unused")]
     commands: ConnectionManager,
 }
 
-#[expect(
-    dead_code,
-    reason = "auth and events use this layer in the next slices"
-)]
 impl Redis {
     /// Opens the client without connecting; must run inside a Tokio runtime.
     /// URLs are parsed by redis-rs; `unix:///path` is supported.
@@ -34,6 +27,7 @@ impl Redis {
     }
 
     /// Reads a string key.
+    #[expect(dead_code, reason = "authentication will read the socket.io secret")]
     pub(super) async fn get(&self, key: &str) -> Result<Option<String>> {
         let mut commands = self.commands.clone();
         let value: Option<String> = commands.get(key).await?;
@@ -42,6 +36,7 @@ impl Redis {
     }
 
     /// Publishes a message to a channel.
+    #[expect(dead_code, reason = "open_in_editor will publish with it")]
     pub(super) async fn publish(&self, channel: &str, message: &str) -> Result {
         let mut commands = self.commands.clone();
         let _: i64 = commands.publish(channel, message).await?;

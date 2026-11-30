@@ -10,6 +10,7 @@ description = "A Socket.IO realtime server for Frappe"
 axum = "0.8"
 axum-unified-listener = "0.2"
 cli4rs = { version = "0.1.1", features = ["tracing"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

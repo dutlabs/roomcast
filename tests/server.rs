@@ -258,7 +258,7 @@ fn allows_cross_origin_polling_with_credentials() {
 
 #[test]
 fn connects_to_a_dynamic_site_namespace() {
-    let server = start(&["--listen", "127.0.0.1:0"]);
+    let server = start(&["--listen", "127.0.0.1:0", "--log-level", "debug"]);
     let address = tcp_address(&server.output);
 
     let sid = session_id(&send_request(
