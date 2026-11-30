@@ -2,7 +2,8 @@
 
 use socketioxide::extract::SocketRef;
 
-use super::{OpenDocuments, ServerState};
+use super::ServerState;
+use super::handlers::OpenDocuments;
 
 /// What authentication can fail with for now.
 pub(super) type AuthResult = std::result::Result<(), &'static str>;
