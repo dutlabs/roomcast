@@ -4,6 +4,7 @@
 
 mod auth;
 mod redis;
+mod rooms;
 
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ use tracing::{debug, info};
 
 use self::auth::{Identity, authenticate};
 use self::redis::Redis;
+use self::rooms::doctype_room;
 use crate::Result;
 use crate::config::Config;
 
@@ -153,13 +155,13 @@ async fn on_doctype_subscribe(
     Extension(identity): Extension<Identity>,
     State(state): State<ServerState>,
 ) {
-    let docroom = format!("doctype:{doctype}");
+    let docroom = doctype_room(&doctype);
 
     // Already joined: skip the permission check and the duplicate join.
     if socket
         .rooms()
         .iter()
-        .any(|joined| joined.as_ref() == docroom.as_str())
+        .any(|joined| joined.as_ref() == docroom)
     {
         debug!("doctype_subscribe: already joined {docroom}");
         return;
@@ -176,7 +178,7 @@ async fn on_doctype_subscribe(
 }
 
 async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
-    let docroom = format!("doctype:{doctype}");
+    let docroom = doctype_room(&doctype);
     socket.leave(docroom.clone());
     debug!("doctype_unsubscribe: left {docroom}");
 }
