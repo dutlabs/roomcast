@@ -15,6 +15,7 @@ use axum_unified_listener::Listener;
 use socketioxide::SocketIo;
 use socketioxide::handler::ConnectHandler;
 use tokio::signal::unix::{SignalKind, signal};
+use tower_http::cors::CorsLayer;
 use tracing::info;
 
 use self::auth::authenticate;
@@ -54,7 +55,11 @@ pub(crate) async fn serve(config: Config) -> Result {
         .with_state(state)
         .build_layer();
 
-    let router = Router::new().layer(layer);
+    // The browser reaches the port from the site's origin. Mirroring any origin
+    // is provisional, until the Origin check comes with authentication.
+    let router = Router::new()
+        .layer(layer)
+        .layer(CorsLayer::very_permissive());
 
     // Only site namespaces are served: `/` is not a Frappe site, so a client
     // connecting to it gets "Invalid namespace". The temporary authenticate

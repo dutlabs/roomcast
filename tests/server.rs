@@ -227,6 +227,36 @@ fn serves_the_engine_io_handshake_over_tcp() {
 }
 
 #[test]
+fn allows_cross_origin_polling_with_credentials() {
+    let server = start(&["--listen", "127.0.0.1:0"]);
+
+    let mut stream = TcpStream::connect(tcp_address(&server.output)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let request = concat!(
+        "GET /socket.io/?EIO=4&transport=polling HTTP/1.1\r\n",
+        "Host: a.localhost:9000\r\n",
+        "Origin: http://a.localhost:8000\r\n",
+        "Connection: close\r\n",
+        "\r\n",
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+
+    let headers = response.to_ascii_lowercase();
+    assert!(
+        headers.contains("access-control-allow-origin: http://a.localhost:8000"),
+        "{response}"
+    );
+    assert!(
+        headers.contains("access-control-allow-credentials: true"),
+        "{response}"
+    );
+}
+
+#[test]
 fn connects_to_a_dynamic_site_namespace() {
     let server = start(&["--listen", "127.0.0.1:0"]);
     let address = tcp_address(&server.output);
