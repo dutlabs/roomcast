@@ -173,14 +173,14 @@ async fn on_doctype_subscribe(
         return;
     }
 
-    socket.join(room.clone());
-    debug!("doctype_subscribe: joined {room}");
+    debug!("doctype_subscribe: joining {room}");
+    socket.join(room);
 }
 
 async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
     let room = doctype_room(&doctype);
-    socket.leave(room.clone());
-    debug!("doctype_unsubscribe: left {room}");
+    debug!("doctype_unsubscribe: leaving {room}");
+    socket.leave(room);
 }
 
 async fn on_doc_subscribe(Data((doctype, docname)): Data<(String, String)>) {
@@ -201,20 +201,20 @@ async fn on_doc_close(Data((doctype, docname)): Data<(String, String)>) {
 
 async fn on_task_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
     let room = task_room(&task_id);
-    socket.join(room.clone());
-    debug!("task_subscribe: joined {room}");
+    debug!("task_subscribe: joining {room}");
+    socket.join(room);
 }
 
 async fn on_task_unsubscribe(socket: SocketRef, Data(task_id): Data<String>) {
     let room = task_room(&task_id);
-    socket.leave(room.clone());
-    debug!("task_unsubscribe: left {room}");
+    debug!("task_unsubscribe: leaving {room}");
+    socket.leave(room);
 }
 
 async fn on_progress_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
     let room = task_room(&task_id);
-    socket.join(room.clone());
-    debug!("progress_subscribe: joined {room}");
+    debug!("progress_subscribe: joining {room}");
+    socket.join(room);
 }
 
 // Flow handlers, commented until the Redis-backed flow subsystem exists.
