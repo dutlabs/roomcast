@@ -106,7 +106,6 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     }
 
     // Client events from Frappe's on_connection and frappe_handlers.
-    socket.on("whoami", on_whoami);
     socket.on("open_in_editor", on_open_in_editor);
     socket.on("ping", on_ping);
 
@@ -129,14 +128,6 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     // socket.on("flow:unsubscribe", on_flow_unsubscribe);
 
     socket.on_disconnect(on_disconnect);
-}
-
-/// Logs the identity collected by `authenticate`.
-async fn on_whoami(Extension(identity): Extension<Identity>) {
-    debug!(
-        "whoami: user_name={}, user_type={}",
-        identity.user_name, identity.user_type
-    );
 }
 
 async fn on_open_in_editor(Data(data): Data<serde_json::Value>) {

@@ -228,7 +228,7 @@ fn serves_the_engine_io_handshake_over_tcp() {
 
 #[test]
 fn connects_to_a_dynamic_site_namespace() {
-    let server = start(&["--listen", "127.0.0.1:0", "--log-level", "debug"]);
+    let server = start(&["--listen", "127.0.0.1:0"]);
     let address = tcp_address(&server.output);
 
     let sid = session_id(&send_request(
@@ -251,15 +251,6 @@ fn connects_to_a_dynamic_site_namespace() {
     );
     let pong = wait_for_packet(address, &sid, "42/a.localhost,");
     assert!(pong.contains("\"pong\""), "{pong}");
-
-    assert_eq!(
-        post_packet(address, &sid, "42/a.localhost,[\"whoami\"]"),
-        "ok"
-    );
-    wait_for_log(
-        &server.lines,
-        "whoami: user_name=Guest, user_type=Website User",
-    );
 }
 
 #[test]
