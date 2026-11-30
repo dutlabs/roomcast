@@ -1,13 +1,13 @@
 //! Room names shared with Frappe's realtime handlers.
 
-/// Room for every client subscribed to a doctype.
-pub(super) fn doctype_room(doctype: &str) -> String {
-    return format!("doctype:{doctype}");
-}
-
 /// Room for every client subscribed to a document.
 pub(super) fn doc_room(doctype: &str, docname: &str) -> String {
     return format!("doc:{doctype}/{docname}");
+}
+
+/// Room for every client subscribed to a doctype.
+pub(super) fn doctype_room(doctype: &str) -> String {
+    return format!("doctype:{doctype}");
 }
 
 /// Room for the progress events of a task.
