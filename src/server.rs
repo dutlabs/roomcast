@@ -134,17 +134,17 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     socket.on("open_in_editor", on_open_in_editor);
     socket.on("ping", on_ping);
 
-    socket.on("doc_subscribe", on_doc_subscribe);
-    socket.on("doc_unsubscribe", on_doc_unsubscribe);
-    socket.on("doc_open", on_doc_open);
-    socket.on("doc_close", on_doc_close);
-
     socket.on("doctype_subscribe", on_doctype_subscribe);
     socket.on("doctype_unsubscribe", on_doctype_unsubscribe);
 
     socket.on("task_subscribe", on_task_subscribe);
     socket.on("task_unsubscribe", on_task_unsubscribe);
     socket.on("progress_subscribe", on_progress_subscribe);
+
+    socket.on("doc_subscribe", on_doc_subscribe);
+    socket.on("doc_unsubscribe", on_doc_unsubscribe);
+    socket.on("doc_open", on_doc_open);
+    socket.on("doc_close", on_doc_close);
 
     // Flow handlers: a separate Redis-backed subsystem, not implemented yet.
     // socket.on("flow:subscribe", on_flow_subscribe);
@@ -163,6 +163,43 @@ async fn on_ping(socket: SocketRef) {
     socket.emit("pong", &()).ok();
 }
 
+async fn on_doctype_subscribe(
+    socket: SocketRef,
+    Data(doctype): Data<String>,
+    Extension(identity): Extension<Identity>,
+    State(state): State<ServerState>,
+) {
+    let room = doctype_room(&doctype);
+
+    if rooms::joined(&socket, &room) {
+        debug!("doctype_subscribe: already joined {room}");
+        return;
+    }
+
+    if !auth::has_permission(&state, &identity, &doctype, None).await {
+        debug!("doctype_subscribe denied: {doctype}");
+        return;
+    }
+
+    rooms::join(&socket, room, "doctype_subscribe");
+}
+
+async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
+    rooms::leave(&socket, doctype_room(&doctype), "doctype_unsubscribe");
+}
+
+async fn on_task_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
+    rooms::join(&socket, task_room(&task_id), "task_subscribe");
+}
+
+async fn on_task_unsubscribe(socket: SocketRef, Data(task_id): Data<String>) {
+    rooms::leave(&socket, task_room(&task_id), "task_unsubscribe");
+}
+
+async fn on_progress_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
+    rooms::join(&socket, task_room(&task_id), "progress_subscribe");
+}
+
 async fn on_doc_subscribe(
     socket: SocketRef,
     Data((doctype, docname)): Data<(String, String)>,
@@ -171,13 +208,11 @@ async fn on_doc_subscribe(
 ) {
     let room = doc_room(&doctype, &docname);
 
-    // Already joined: skip the permission check and the duplicate join.
     if rooms::joined(&socket, &room) {
         debug!("doc_subscribe: already joined {room}");
         return;
     }
 
-    // Frappe's socket.has_permission(doctype, docname).
     if !auth::has_permission(&state, &identity, &doctype, Some(docname.as_str())).await {
         debug!("doc_subscribe denied: {doctype}/{docname}");
         return;
@@ -204,7 +239,6 @@ async fn on_doc_open(
         return;
     }
 
-    // Frappe's socket.has_permission(doctype, docname).
     if !auth::has_permission(&state, &identity, &doctype, Some(docname.as_str())).await {
         debug!("doc_open denied: {doctype}/{docname}");
         return;
@@ -230,45 +264,6 @@ async fn on_doc_close(
 /// TODO: emit `doc_viewers` to the clients in the open document room.
 async fn notify_subscribed_doc_users(_socket: &SocketRef, doctype: &str, docname: &str) {
     debug!("TODO notify doc viewers: {doctype}/{docname}");
-}
-
-async fn on_doctype_subscribe(
-    socket: SocketRef,
-    Data(doctype): Data<String>,
-    Extension(identity): Extension<Identity>,
-    State(state): State<ServerState>,
-) {
-    let room = doctype_room(&doctype);
-
-    // Already joined: skip the permission check and the duplicate join.
-    if rooms::joined(&socket, &room) {
-        debug!("doctype_subscribe: already joined {room}");
-        return;
-    }
-
-    // Frappe's socket.has_permission; it always allows until the call exists.
-    if !auth::has_permission(&state, &identity, &doctype, None).await {
-        debug!("doctype_subscribe denied: {doctype}");
-        return;
-    }
-
-    rooms::join(&socket, room, "doctype_subscribe");
-}
-
-async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
-    rooms::leave(&socket, doctype_room(&doctype), "doctype_unsubscribe");
-}
-
-async fn on_task_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    rooms::join(&socket, task_room(&task_id), "task_subscribe");
-}
-
-async fn on_task_unsubscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    rooms::leave(&socket, task_room(&task_id), "task_unsubscribe");
-}
-
-async fn on_progress_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    rooms::join(&socket, task_room(&task_id), "progress_subscribe");
 }
 
 // Flow handlers, commented until the Redis-backed flow subsystem exists.

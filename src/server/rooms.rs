@@ -4,6 +4,9 @@ use socketioxide::extract::SocketRef;
 use tracing::debug;
 
 /// Returns true when the socket is already in the room.
+///
+/// Subscription handlers check this before asking for permission, so a repeat
+/// subscription neither re-checks access nor joins twice.
 pub(super) fn joined(socket: &SocketRef, room: &str) -> bool {
     return socket
         .rooms()
