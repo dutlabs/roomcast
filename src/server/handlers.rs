@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use socketioxide::extract::{Data, Extension, SocketRef, State};
 use socketioxide::socket::DisconnectReason;
-use tracing::{debug, info};
+use tracing::debug;
 
 use super::ServerState;
 use super::auth::{self, Identity};
@@ -43,7 +43,7 @@ impl OpenDocuments {
 
 /// Handles a client that connected to a dynamic site namespace.
 pub(super) async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>) {
-    info!("Socket.IO connected: {}", socket.ns());
+    debug!("Socket.IO connected: {}", socket.ns());
 
     // Private namespace room used by publish_realtime(user=...).
     socket.join(user_room(&identity.user_name));
@@ -81,7 +81,6 @@ pub(super) async fn on_connect(socket: SocketRef, Extension(identity): Extension
 
 /// Answers a client `ping` with `pong`.
 async fn on_ping(socket: SocketRef) {
-    debug!("ping from {}", socket.id);
     socket.emit("pong", &()).ok();
 }
 
@@ -94,7 +93,6 @@ async fn on_doctype_subscribe(
     let room = doctype_room(&doctype);
 
     if rooms::joined(&socket, &room) {
-        debug!("doctype_subscribe: already joined {room}");
         return;
     }
 
@@ -103,23 +101,23 @@ async fn on_doctype_subscribe(
         return;
     }
 
-    rooms::join(&socket, room, "doctype_subscribe");
+    socket.join(room);
 }
 
 async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
-    rooms::leave(&socket, doctype_room(&doctype), "doctype_unsubscribe");
+    socket.leave(doctype_room(&doctype));
 }
 
 async fn on_task_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    rooms::join(&socket, task_room(&task_id), "task_subscribe");
+    socket.join(task_room(&task_id));
 }
 
 async fn on_task_unsubscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    rooms::leave(&socket, task_room(&task_id), "task_unsubscribe");
+    socket.leave(task_room(&task_id));
 }
 
 async fn on_progress_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    rooms::join(&socket, task_room(&task_id), "progress_subscribe");
+    socket.join(task_room(&task_id));
 }
 
 async fn on_doc_subscribe(
@@ -131,7 +129,6 @@ async fn on_doc_subscribe(
     let room = doc_room(&doctype, &docname);
 
     if rooms::joined(&socket, &room) {
-        debug!("doc_subscribe: already joined {room}");
         return;
     }
 
@@ -140,11 +137,11 @@ async fn on_doc_subscribe(
         return;
     }
 
-    rooms::join(&socket, room, "doc_subscribe");
+    socket.join(room);
 }
 
 async fn on_doc_unsubscribe(socket: SocketRef, Data((doctype, docname)): Data<(String, String)>) {
-    rooms::leave(&socket, doc_room(&doctype, &docname), "doc_unsubscribe");
+    socket.leave(doc_room(&doctype, &docname));
 }
 
 async fn on_doc_open(
@@ -166,7 +163,7 @@ async fn on_doc_open(
         return;
     }
 
-    rooms::join(&socket, room, "doc_open");
+    socket.join(room);
     documents.add(&doctype, &docname);
 
     notify_doc_viewers(&socket, &doctype, &docname).await;
@@ -177,7 +174,7 @@ async fn on_doc_close(
     Data((doctype, docname)): Data<(String, String)>,
     Extension(documents): Extension<OpenDocuments>,
 ) {
-    rooms::leave(&socket, open_doc_room(&doctype, &docname), "doc_close");
+    socket.leave(open_doc_room(&doctype, &docname));
     documents.remove(&doctype, &docname);
 
     notify_doc_viewers(&socket, &doctype, &docname).await;
@@ -190,7 +187,7 @@ async fn on_disconnect(
     reason: DisconnectReason,
     Extension(documents): Extension<OpenDocuments>,
 ) {
-    info!("Socket.IO disconnected: {} {}", socket.id, reason);
+    debug!("Socket.IO disconnected: {} {}", socket.id, reason);
 
     // The socket is leaving every open document; notify the remaining viewers.
     for (doctype, docname) in documents.take() {
@@ -225,8 +222,6 @@ async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
     // A user with several tabs open is listed once.
     users.sort();
     users.dedup();
-
-    debug!("doc_viewers: {doctype}/{docname} -> {users:?}");
 
     let payload = serde_json::json!({
         "doctype": doctype,

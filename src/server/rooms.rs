@@ -1,7 +1,6 @@
 //! Room names shared with Frappe's realtime handlers.
 
 use socketioxide::extract::SocketRef;
-use tracing::debug;
 
 /// Returns true when the socket is already in the room.
 ///
@@ -12,18 +11,6 @@ pub(super) fn joined(socket: &SocketRef, room: &str) -> bool {
         .rooms()
         .iter()
         .any(|joined| joined.as_ref() == room);
-}
-
-/// Joins a room and logs the event that requested it.
-pub(super) fn join(socket: &SocketRef, room: String, event: &str) {
-    debug!("{event}: joining {room}");
-    socket.join(room);
-}
-
-/// Leaves a room and logs the event that requested it.
-pub(super) fn leave(socket: &SocketRef, room: String, event: &str) {
-    debug!("{event}: leaving {room}");
-    socket.leave(room);
 }
 
 /// Room shared by every client of a site.
