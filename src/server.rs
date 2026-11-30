@@ -155,15 +155,15 @@ async fn on_doctype_subscribe(
     Extension(identity): Extension<Identity>,
     State(state): State<ServerState>,
 ) {
-    let docroom = doctype_room(&doctype);
+    let room = doctype_room(&doctype);
 
     // Already joined: skip the permission check and the duplicate join.
     if socket
         .rooms()
         .iter()
-        .any(|joined| joined.as_ref() == docroom)
+        .any(|joined| joined.as_ref() == room)
     {
-        debug!("doctype_subscribe: already joined {docroom}");
+        debug!("doctype_subscribe: already joined {room}");
         return;
     }
 
@@ -173,8 +173,8 @@ async fn on_doctype_subscribe(
         return;
     }
 
-    socket.join(docroom.clone());
-    debug!("doctype_subscribe: joined {docroom}");
+    socket.join(room.clone());
+    debug!("doctype_subscribe: joined {room}");
 }
 
 async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
