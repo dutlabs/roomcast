@@ -33,6 +33,11 @@ pub(super) fn doctype_room(doctype: &str) -> String {
     return format!("doctype:{doctype}");
 }
 
+/// Room for clients currently viewing a document.
+pub(super) fn open_doc_room(doctype: &str, docname: &str) -> String {
+    return format!("open_doc:{doctype}/{docname}");
+}
+
 /// Room for the progress events of a task.
 pub(super) fn task_room(task_id: &str) -> String {
     return format!("task_progress:{task_id}");
@@ -40,7 +45,7 @@ pub(super) fn task_room(task_id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{doc_room, doctype_room, task_room};
+    use super::{doc_room, doctype_room, open_doc_room, task_room};
 
     #[test]
     fn names_the_doctype_room() {
@@ -50,6 +55,11 @@ mod tests {
     #[test]
     fn names_the_doc_room() {
         assert_eq!(doc_room("Task", "abc"), "doc:Task/abc");
+    }
+
+    #[test]
+    fn names_the_open_doc_room() {
+        assert_eq!(open_doc_room("Task", "abc"), "open_doc:Task/abc");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use socketioxide::extract::SocketRef;
 
-use super::ServerState;
+use super::{OpenDocuments, ServerState};
 
 /// What authentication can fail with for now.
 pub(super) type AuthResult = std::result::Result<(), &'static str>;
@@ -22,6 +22,9 @@ pub(super) async fn authenticate(socket: SocketRef) -> AuthResult {
     };
 
     let _ = socket.extensions.insert(identity);
+
+    // Session state must exist before any client event can arrive.
+    let _ = socket.extensions.insert(OpenDocuments::default());
     return Ok(());
 }
 

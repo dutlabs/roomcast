@@ -6,7 +6,7 @@ mod auth;
 mod redis;
 mod rooms;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum_unified_listener::Listener;
@@ -19,7 +19,7 @@ use tracing::{debug, info};
 
 use self::auth::{Identity, authenticate};
 use self::redis::Redis;
-use self::rooms::{doc_room, doctype_room, task_room};
+use self::rooms::{doc_room, doctype_room, open_doc_room, task_room};
 use crate::Result;
 use crate::config::Config;
 
@@ -36,6 +36,31 @@ pub(in crate::server) struct ServerState {
         reason = "auth and handlers read this state in the next slices"
     )]
     pub(in crate::server) redis: Redis,
+}
+
+/// Documents currently open on a socket.
+#[derive(Clone, Default)]
+pub(in crate::server) struct OpenDocuments(Arc<Mutex<Vec<(String, String)>>>);
+
+impl OpenDocuments {
+    fn add(&self, doctype: &str, docname: &str) {
+        let mut documents = self.0.lock().unwrap();
+        if documents
+            .iter()
+            .any(|(dt, dn)| dt.as_str() == doctype && dn.as_str() == docname)
+        {
+            return;
+        }
+
+        documents.push((doctype.to_string(), docname.to_string()));
+    }
+
+    fn remove(&self, doctype: &str, docname: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|(dt, dn)| dt.as_str() != doctype || dn.as_str() != docname);
+    }
 }
 
 /// Serves Socket.IO until a signal asks the server to stop.
@@ -165,12 +190,46 @@ async fn on_doc_unsubscribe(socket: SocketRef, Data((doctype, docname)): Data<(S
     rooms::leave(&socket, doc_room(&doctype, &docname), "doc_unsubscribe");
 }
 
-async fn on_doc_open(Data((doctype, docname)): Data<(String, String)>) {
-    debug!("TODO doc_open: {doctype}/{docname}");
+async fn on_doc_open(
+    socket: SocketRef,
+    Data((doctype, docname)): Data<(String, String)>,
+    Extension(identity): Extension<Identity>,
+    Extension(documents): Extension<OpenDocuments>,
+    State(state): State<ServerState>,
+) {
+    let room = open_doc_room(&doctype, &docname);
+
+    if rooms::joined(&socket, &room) {
+        notify_subscribed_doc_users(&socket, &doctype, &docname).await;
+        return;
+    }
+
+    // Frappe's socket.has_permission(doctype, docname).
+    if !auth::has_permission(&state, &identity, &doctype, Some(docname.as_str())).await {
+        debug!("doc_open denied: {doctype}/{docname}");
+        return;
+    }
+
+    rooms::join(&socket, room, "doc_open");
+    documents.add(&doctype, &docname);
+
+    notify_subscribed_doc_users(&socket, &doctype, &docname).await;
 }
 
-async fn on_doc_close(Data((doctype, docname)): Data<(String, String)>) {
-    debug!("TODO doc_close: {doctype}/{docname}");
+async fn on_doc_close(
+    socket: SocketRef,
+    Data((doctype, docname)): Data<(String, String)>,
+    Extension(documents): Extension<OpenDocuments>,
+) {
+    rooms::leave(&socket, open_doc_room(&doctype, &docname), "doc_close");
+    documents.remove(&doctype, &docname);
+
+    notify_subscribed_doc_users(&socket, &doctype, &docname).await;
+}
+
+/// TODO: emit `doc_viewers` to the clients in the open document room.
+async fn notify_subscribed_doc_users(_socket: &SocketRef, doctype: &str, docname: &str) {
+    debug!("TODO notify doc viewers: {doctype}/{docname}");
 }
 
 async fn on_doctype_subscribe(
@@ -223,4 +282,21 @@ async fn on_disconnect(socket: SocketRef, reason: DisconnectReason) {
 
     // notify_disconnected_documents(&socket);
     // flow::release_all(&socket);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OpenDocuments;
+
+    #[test]
+    fn tracks_open_documents_without_duplicates() {
+        let documents = OpenDocuments::default();
+
+        documents.add("Task", "abc");
+        documents.add("Task", "abc");
+        assert_eq!(documents.0.lock().unwrap().len(), 1);
+
+        documents.remove("Task", "abc");
+        assert!(documents.0.lock().unwrap().is_empty());
+    }
 }
