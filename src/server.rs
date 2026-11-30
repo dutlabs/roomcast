@@ -19,7 +19,7 @@ use tracing::{debug, info};
 
 use self::auth::{Identity, authenticate};
 use self::redis::Redis;
-use self::rooms::{doc_room, doctype_room, open_doc_room, task_room};
+use self::rooms::{doc_room, doctype_room, open_doc_room, task_room, user_room};
 use crate::Result;
 use crate::config::Config;
 
@@ -124,7 +124,7 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     info!("Socket.IO connected: {}", socket.ns());
 
     // Private namespace room used by publish_realtime(user=...).
-    socket.join(format!("user:{}", identity.user_name));
+    socket.join(user_room(&identity.user_name));
 
     // Namespace room shared by every client of this site.
     socket.join("website");

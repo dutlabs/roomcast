@@ -26,6 +26,11 @@ pub(super) fn leave(socket: &SocketRef, room: String, event: &str) {
     socket.leave(room);
 }
 
+/// Private room of a user.
+pub(super) fn user_room(user: &str) -> String {
+    return format!("user:{user}");
+}
+
 /// Room for every client subscribed to a doctype.
 pub(super) fn doctype_room(doctype: &str) -> String {
     return format!("doctype:{doctype}");
@@ -48,7 +53,12 @@ pub(super) fn open_doc_room(doctype: &str, docname: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{doc_room, doctype_room, open_doc_room, task_room};
+    use super::{doc_room, doctype_room, open_doc_room, task_room, user_room};
+
+    #[test]
+    fn names_the_user_room() {
+        assert_eq!(user_room("Guest"), "user:Guest");
+    }
 
     #[test]
     fn names_the_doctype_room() {
