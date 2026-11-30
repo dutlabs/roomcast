@@ -135,7 +135,6 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     }
 
     // Client events from Frappe's on_connection and frappe_handlers.
-    socket.on("open_in_editor", on_open_in_editor);
     socket.on("ping", on_ping);
 
     socket.on("doctype_subscribe", on_doctype_subscribe);
@@ -149,16 +148,13 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     socket.on("doc_unsubscribe", on_doc_unsubscribe);
     socket.on("doc_open", on_doc_open);
     socket.on("doc_close", on_doc_close);
+    socket.on("open_in_editor", on_open_in_editor);
 
     // Flow handlers: a separate Redis-backed subsystem, not implemented yet.
     // socket.on("flow:subscribe", on_flow_subscribe);
     // socket.on("flow:unsubscribe", on_flow_unsubscribe);
 
     socket.on_disconnect(on_disconnect);
-}
-
-async fn on_open_in_editor(Data(data): Data<serde_json::Value>) {
-    debug!("TODO open_in_editor: {data:?}");
 }
 
 /// Answers a client `ping` with `pong`.
@@ -265,6 +261,23 @@ async fn on_doc_close(
     notify_doc_viewers(&socket, &doctype, &docname).await;
 }
 
+/// Single disconnect handler: socketioxide replaces duplicate registrations,
+/// so the document and flow cleanups are called from here.
+async fn on_disconnect(
+    socket: SocketRef,
+    reason: DisconnectReason,
+    Extension(documents): Extension<OpenDocuments>,
+) {
+    info!("Socket.IO disconnected: {} {}", socket.id, reason);
+
+    // The socket is leaving every open document; notify the remaining viewers.
+    for (doctype, docname) in documents.take() {
+        notify_doc_viewers(&socket, &doctype, &docname).await;
+    }
+
+    // flow::release_all(&socket);
+}
+
 /// Emits `doc_viewers` to the clients viewing an open document.
 async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
     let room = open_doc_room(doctype, docname);
@@ -302,26 +315,13 @@ async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
         .ok();
 }
 
+async fn on_open_in_editor(Data(data): Data<serde_json::Value>) {
+    debug!("TODO open_in_editor: {data:?}");
+}
+
 // Flow handlers, commented until the Redis-backed flow subsystem exists.
 // async fn on_flow_subscribe(data: Data<serde_json::Value>, ack: Ack) {}
 // async fn on_flow_unsubscribe(data: Data<String>) {}
-
-/// Single disconnect handler: socketioxide replaces duplicate registrations,
-/// so the document and flow cleanups are called from here.
-async fn on_disconnect(
-    socket: SocketRef,
-    reason: DisconnectReason,
-    Extension(documents): Extension<OpenDocuments>,
-) {
-    info!("Socket.IO disconnected: {} {}", socket.id, reason);
-
-    // The socket is leaving every open document; notify the remaining viewers.
-    for (doctype, docname) in documents.take() {
-        notify_doc_viewers(&socket, &doctype, &docname).await;
-    }
-
-    // flow::release_all(&socket);
-}
 
 #[cfg(test)]
 mod tests {

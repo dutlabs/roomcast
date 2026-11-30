@@ -26,24 +26,24 @@ pub(super) fn leave(socket: &SocketRef, room: String, event: &str) {
     socket.leave(room);
 }
 
-/// Room for every client subscribed to a document.
-pub(super) fn doc_room(doctype: &str, docname: &str) -> String {
-    return format!("doc:{doctype}/{docname}");
-}
-
 /// Room for every client subscribed to a doctype.
 pub(super) fn doctype_room(doctype: &str) -> String {
     return format!("doctype:{doctype}");
 }
 
-/// Room for clients currently viewing a document.
-pub(super) fn open_doc_room(doctype: &str, docname: &str) -> String {
-    return format!("open_doc:{doctype}/{docname}");
+/// Room for every client subscribed to a document.
+pub(super) fn doc_room(doctype: &str, docname: &str) -> String {
+    return format!("doc:{doctype}/{docname}");
 }
 
 /// Room for the progress events of a task.
 pub(super) fn task_room(task_id: &str) -> String {
     return format!("task_progress:{task_id}");
+}
+
+/// Room for clients currently viewing a document.
+pub(super) fn open_doc_room(doctype: &str, docname: &str) -> String {
+    return format!("open_doc:{doctype}/{docname}");
 }
 
 #[cfg(test)]
@@ -61,12 +61,12 @@ mod tests {
     }
 
     #[test]
-    fn names_the_open_doc_room() {
-        assert_eq!(open_doc_room("Task", "abc"), "open_doc:Task/abc");
+    fn names_the_task_room() {
+        assert_eq!(task_room("abc"), "task_progress:abc");
     }
 
     #[test]
-    fn names_the_task_room() {
-        assert_eq!(task_room("abc"), "task_progress:abc");
+    fn names_the_open_doc_room() {
+        assert_eq!(open_doc_room("Task", "abc"), "open_doc:Task/abc");
     }
 }
