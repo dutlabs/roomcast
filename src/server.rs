@@ -148,13 +148,14 @@ async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>)
     socket.on("doc_unsubscribe", on_doc_unsubscribe);
     socket.on("doc_open", on_doc_open);
     socket.on("doc_close", on_doc_close);
+
+    socket.on_disconnect(on_disconnect);
+
     socket.on("open_in_editor", on_open_in_editor);
 
     // Flow handlers: a separate Redis-backed subsystem, not implemented yet.
     // socket.on("flow:subscribe", on_flow_subscribe);
     // socket.on("flow:unsubscribe", on_flow_unsubscribe);
-
-    socket.on_disconnect(on_disconnect);
 }
 
 /// Answers a client `ping` with `pong`.
