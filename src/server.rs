@@ -3,6 +3,7 @@
 //! It serves Socket.IO over TCP or a Unix socket and stops on a signal.
 
 mod auth;
+mod flow_handlers;
 mod handlers;
 mod redis;
 mod rooms;

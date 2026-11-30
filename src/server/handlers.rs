@@ -8,6 +8,7 @@ use tracing::{debug, info};
 
 use super::ServerState;
 use super::auth::{self, Identity};
+use super::flow_handlers;
 use super::rooms::{self, doc_room, doctype_room, open_doc_room, task_room, user_room};
 use super::rooms::{SITE_ROOM, WEBSITE_ROOM};
 
@@ -74,9 +75,8 @@ pub(super) async fn on_connect(socket: SocketRef, Extension(identity): Extension
 
     socket.on("open_in_editor", on_open_in_editor);
 
-    // Flow handlers: a separate Redis-backed subsystem, not implemented yet.
-    // socket.on("flow:subscribe", on_flow_subscribe);
-    // socket.on("flow:unsubscribe", on_flow_unsubscribe);
+    socket.on("flow:subscribe", flow_handlers::on_flow_subscribe);
+    socket.on("flow:unsubscribe", flow_handlers::on_flow_unsubscribe);
 }
 
 /// Answers a client `ping` with `pong`.
@@ -197,7 +197,7 @@ async fn on_disconnect(
         notify_doc_viewers(&socket, &doctype, &docname).await;
     }
 
-    // flow::release_all(&socket);
+    flow_handlers::release_all(&socket);
 }
 
 /// Emits `doc_viewers` to the clients viewing an open document.
@@ -240,10 +240,6 @@ async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
 async fn on_open_in_editor(Data(data): Data<serde_json::Value>) {
     debug!("TODO open_in_editor: {data:?}");
 }
-
-// Flow handlers, commented until the Redis-backed flow subsystem exists.
-// async fn on_flow_subscribe(data: Data<serde_json::Value>, ack: Ack) {}
-// async fn on_flow_unsubscribe(data: Data<String>) {}
 
 #[cfg(test)]
 mod tests {
