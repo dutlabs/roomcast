@@ -147,11 +147,7 @@ async fn on_doc_subscribe(
     let room = doc_room(&doctype, &docname);
 
     // Already joined: skip the permission check and the duplicate join.
-    if socket
-        .rooms()
-        .iter()
-        .any(|joined| joined.as_ref() == room)
-    {
+    if rooms::joined(&socket, &room) {
         debug!("doc_subscribe: already joined {room}");
         return;
     }
@@ -162,14 +158,11 @@ async fn on_doc_subscribe(
         return;
     }
 
-    debug!("doc_subscribe: joining {room}");
-    socket.join(room);
+    rooms::join(&socket, room, "doc_subscribe");
 }
 
 async fn on_doc_unsubscribe(socket: SocketRef, Data((doctype, docname)): Data<(String, String)>) {
-    let room = doc_room(&doctype, &docname);
-    debug!("doc_unsubscribe: leaving {room}");
-    socket.leave(room);
+    rooms::leave(&socket, doc_room(&doctype, &docname), "doc_unsubscribe");
 }
 
 async fn on_doc_open(Data((doctype, docname)): Data<(String, String)>) {
@@ -189,11 +182,7 @@ async fn on_doctype_subscribe(
     let room = doctype_room(&doctype);
 
     // Already joined: skip the permission check and the duplicate join.
-    if socket
-        .rooms()
-        .iter()
-        .any(|joined| joined.as_ref() == room)
-    {
+    if rooms::joined(&socket, &room) {
         debug!("doctype_subscribe: already joined {room}");
         return;
     }
@@ -204,32 +193,23 @@ async fn on_doctype_subscribe(
         return;
     }
 
-    debug!("doctype_subscribe: joining {room}");
-    socket.join(room);
+    rooms::join(&socket, room, "doctype_subscribe");
 }
 
 async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
-    let room = doctype_room(&doctype);
-    debug!("doctype_unsubscribe: leaving {room}");
-    socket.leave(room);
+    rooms::leave(&socket, doctype_room(&doctype), "doctype_unsubscribe");
 }
 
 async fn on_task_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    let room = task_room(&task_id);
-    debug!("task_subscribe: joining {room}");
-    socket.join(room);
+    rooms::join(&socket, task_room(&task_id), "task_subscribe");
 }
 
 async fn on_task_unsubscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    let room = task_room(&task_id);
-    debug!("task_unsubscribe: leaving {room}");
-    socket.leave(room);
+    rooms::leave(&socket, task_room(&task_id), "task_unsubscribe");
 }
 
 async fn on_progress_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
-    let room = task_room(&task_id);
-    debug!("progress_subscribe: joining {room}");
-    socket.join(room);
+    rooms::join(&socket, task_room(&task_id), "progress_subscribe");
 }
 
 // Flow handlers, commented until the Redis-backed flow subsystem exists.
