@@ -178,9 +178,9 @@ async fn on_doctype_subscribe(
 }
 
 async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
-    let docroom = doctype_room(&doctype);
-    socket.leave(docroom.clone());
-    debug!("doctype_unsubscribe: left {docroom}");
+    let room = doctype_room(&doctype);
+    socket.leave(room.clone());
+    debug!("doctype_unsubscribe: left {room}");
 }
 
 async fn on_doc_subscribe(Data((doctype, docname)): Data<(String, String)>) {
