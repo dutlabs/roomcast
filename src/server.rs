@@ -137,8 +137,8 @@ async fn on_whoami(Extension(identity): Extension<Identity>) {
     );
 }
 
-async fn on_open_in_editor(data: Data<serde_json::Value>) {
-    debug!("TODO open_in_editor: {:?}", data.0);
+async fn on_open_in_editor(Data(data): Data<serde_json::Value>) {
+    debug!("TODO open_in_editor: {data:?}");
 }
 
 /// Answers a client `ping` with `pong`.
@@ -149,11 +149,10 @@ async fn on_ping(socket: SocketRef) {
 
 async fn on_doctype_subscribe(
     socket: SocketRef,
-    data: Data<String>,
+    Data(doctype): Data<String>,
     Extension(identity): Extension<Identity>,
     State(state): State<ServerState>,
 ) {
-    let doctype = &data.0;
     let docroom = format!("doctype:{doctype}");
 
     // Already joined: skip the permission check and the duplicate join.
@@ -167,7 +166,7 @@ async fn on_doctype_subscribe(
     }
 
     // Frappe's socket.has_permission; it always allows until the call exists.
-    if !auth::has_permission(&state, &identity, doctype, None).await {
+    if !auth::has_permission(&state, &identity, &doctype, None).await {
         debug!("doctype_subscribe denied: {doctype}");
         return;
     }
@@ -176,38 +175,38 @@ async fn on_doctype_subscribe(
     debug!("doctype_subscribe: joined {docroom}");
 }
 
-async fn on_doctype_unsubscribe(socket: SocketRef, data: Data<String>) {
-    let docroom = format!("doctype:{}", data.0);
+async fn on_doctype_unsubscribe(socket: SocketRef, Data(doctype): Data<String>) {
+    let docroom = format!("doctype:{doctype}");
     socket.leave(docroom.clone());
     debug!("doctype_unsubscribe: left {docroom}");
 }
 
-async fn on_doc_subscribe(data: Data<(String, String)>) {
-    debug!("TODO doc_subscribe: {:?}", data.0);
+async fn on_doc_subscribe(Data((doctype, docname)): Data<(String, String)>) {
+    debug!("TODO doc_subscribe: {doctype}/{docname}");
 }
 
-async fn on_doc_unsubscribe(data: Data<(String, String)>) {
-    debug!("TODO doc_unsubscribe: {:?}", data.0);
+async fn on_doc_unsubscribe(Data((doctype, docname)): Data<(String, String)>) {
+    debug!("TODO doc_unsubscribe: {doctype}/{docname}");
 }
 
-async fn on_doc_open(data: Data<(String, String)>) {
-    debug!("TODO doc_open: {:?}", data.0);
+async fn on_doc_open(Data((doctype, docname)): Data<(String, String)>) {
+    debug!("TODO doc_open: {doctype}/{docname}");
 }
 
-async fn on_doc_close(data: Data<(String, String)>) {
-    debug!("TODO doc_close: {:?}", data.0);
+async fn on_doc_close(Data((doctype, docname)): Data<(String, String)>) {
+    debug!("TODO doc_close: {doctype}/{docname}");
 }
 
-async fn on_task_subscribe(data: Data<String>) {
-    debug!("TODO task_subscribe: {}", data.0);
+async fn on_task_subscribe(Data(task_id): Data<String>) {
+    debug!("TODO task_subscribe: {task_id}");
 }
 
-async fn on_task_unsubscribe(data: Data<String>) {
-    debug!("TODO task_unsubscribe: {}", data.0);
+async fn on_task_unsubscribe(Data(task_id): Data<String>) {
+    debug!("TODO task_unsubscribe: {task_id}");
 }
 
-async fn on_progress_subscribe(data: Data<String>) {
-    debug!("TODO progress_subscribe: {}", data.0);
+async fn on_progress_subscribe(Data(task_id): Data<String>) {
+    debug!("TODO progress_subscribe: {task_id}");
 }
 
 // Flow handlers, commented until the Redis-backed flow subsystem exists.
