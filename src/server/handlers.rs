@@ -194,6 +194,8 @@ async fn on_disconnect(
 
     // The socket is leaving every open document; notify the remaining viewers.
     for (doctype, docname) in documents.take() {
+        // socketioxide removes the socket from its rooms only after this handler returns.
+        socket.leave(open_doc_room(&doctype, &docname));
         notify_doc_viewers(&socket, &doctype, &docname).await;
     }
 
@@ -210,9 +212,7 @@ async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
 
     let mut users = Vec::new();
     for peer in socket.within(room.clone()).sockets() {
-        if let Some(identity) = peer.extensions.get::<Identity>()
-            && !users.contains(&identity.user_name)
-        {
+        if let Some(identity) = peer.extensions.get::<Identity>() {
             users.push(identity.user_name);
         }
     }
@@ -221,6 +221,10 @@ async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
     if users.len() == 1 && self_user.as_deref() == Some(users[0].as_str()) {
         return;
     }
+
+    // A user with several tabs open is listed once.
+    users.sort();
+    users.dedup();
 
     debug!("doc_viewers: {doctype}/{docname} -> {users:?}");
 
@@ -243,7 +247,141 @@ async fn on_open_in_editor(Data(data): Data<serde_json::Value>) {
 
 #[cfg(test)]
 mod tests {
-    use super::OpenDocuments;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use axum::Router;
+    use futures_util::{SinkExt, StreamExt};
+    use socketioxide::SocketIo;
+    use socketioxide::extract::{Data, Extension, SocketRef};
+    use socketioxide::handler::ConnectHandler;
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+    use tokio::time::timeout;
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+    use super::super::ServerState;
+    use super::super::auth::{AuthResult, Identity};
+    use super::super::redis::Redis;
+    use super::{OpenDocuments, on_connect};
+    use crate::config::Config;
+
+    type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+    /// Stands in for `authenticate`: the connect payload names the user.
+    async fn identify(socket: SocketRef, Data(auth): Data<serde_json::Value>) -> AuthResult {
+        let user_name = auth["user"].as_str().ok_or("missing user")?;
+        let identity = Identity {
+            user_name: user_name.to_string(),
+            user_type: "System User".to_string(),
+        };
+
+        let _ = socket.extensions.insert(identity);
+        let _ = socket.extensions.insert(OpenDocuments::default());
+        return Ok(());
+    }
+
+    /// Serves the real handlers; the receiver yields once per ready socket.
+    async fn start() -> (String, UnboundedReceiver<()>) {
+        let config = Config::default();
+        let redis = Redis::new(&config.redis).unwrap();
+        let state = ServerState {
+            config: Arc::new(config),
+            redis,
+        };
+        let (layer, io) = SocketIo::builder()
+            .with_state(state)
+            .build_layer();
+
+        // A client may only send events after on_connect registered them.
+        let (sender, ready) = unbounded_channel();
+        let handler = move |socket: SocketRef, identity: Extension<Identity>| {
+            let sender = sender.clone();
+            async move {
+                on_connect(socket, identity).await;
+                sender.send(()).ok();
+            }
+        };
+        io.dyn_ns("/{*site}", handler.with(identify))
+            .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, Router::new().layer(layer))
+                .await
+                .unwrap();
+        });
+
+        let url = format!("ws://{address}/socket.io/?EIO=4&transport=websocket");
+        return (url, ready);
+    }
+
+    async fn send(client: &mut Client, packet: &str) {
+        client
+            .send(Message::Text(packet.to_string().into()))
+            .await
+            .unwrap();
+    }
+
+    /// Connects `user` to a site and opens the document `Task/abc`.
+    async fn open_task(url: &str, ready: &mut UnboundedReceiver<()>, user: &str) -> Client {
+        let (mut client, _) = connect_async(url)
+            .await
+            .expect("websocket connects");
+
+        let auth = serde_json::json!({ "user": user });
+        send(&mut client, &format!("40/a.localhost,{auth}")).await;
+        timeout(Duration::from_secs(5), ready.recv())
+            .await
+            .expect("a connect handler");
+
+        send(&mut client, r#"42/a.localhost,["doc_open","Task","abc"]"#).await;
+        return client;
+    }
+
+    /// Reads packets until a `doc_viewers` event lists exactly `users`.
+    async fn expect_viewers(client: &mut Client, users: &[&str]) {
+        let expected = format!("\"users\":{}", serde_json::json!(users));
+        loop {
+            let message = timeout(Duration::from_secs(5), client.next())
+                .await
+                .unwrap_or_else(|_| panic!("no doc_viewers with {users:?}"))
+                .expect("an open websocket")
+                .expect("a websocket message");
+
+            if let Message::Text(text) = message
+                && text.contains("\"doc_viewers\"")
+                && text.contains(&expected)
+            {
+                return;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn drops_a_disconnected_user_from_the_viewers() {
+        let (url, mut ready) = start().await;
+        let mut alice = open_task(&url, &mut ready, "alice").await;
+        let mut bob = open_task(&url, &mut ready, "bob").await;
+        expect_viewers(&mut alice, &["alice", "bob"]).await;
+        expect_viewers(&mut bob, &["alice", "bob"]).await;
+
+        send(&mut alice, "41/a.localhost,").await;
+
+        expect_viewers(&mut bob, &["bob"]).await;
+    }
+
+    #[tokio::test]
+    async fn lists_a_user_with_two_tabs_once() {
+        let (url, mut ready) = start().await;
+        let mut first = open_task(&url, &mut ready, "alice").await;
+        let mut second = open_task(&url, &mut ready, "alice").await;
+
+        expect_viewers(&mut first, &["alice"]).await;
+        expect_viewers(&mut second, &["alice"]).await;
+    }
 
     #[test]
     fn tracks_open_documents_without_duplicates() {
