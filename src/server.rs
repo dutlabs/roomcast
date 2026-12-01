@@ -17,7 +17,7 @@ use socketioxide::SocketIo;
 use socketioxide::handler::ConnectHandler;
 use tokio::signal::unix::{SignalKind, signal};
 use tower_http::cors::CorsLayer;
-use tracing::info;
+use tracing::{info, warn};
 
 use self::auth::authenticate;
 use self::handlers::on_connect;
@@ -58,8 +58,9 @@ pub(crate) async fn serve(config: Config) -> Result {
 
     // Only site namespaces are served: `/` is not a Frappe site, so a client
     // connecting to it gets "Invalid namespace". The temporary authenticate
-    // middleware fills the Guest identity; real auth replaces it.
+    // middleware takes the identity from the cookies; real auth replaces it.
     io.dyn_ns("/{*site}", on_connect.with(authenticate))?;
+    warn!("authentication is disabled: user cookies are trusted without asking Frappe");
 
     // A background task subscribes to Redis, receives the messages Frappe
     // publishes there and delivers them to Socket.IO.

@@ -945,6 +945,7 @@ dependencies = [
  "axum-unified-listener",
  "cli4rs",
  "futures-util",
+ "percent-encoding",
  "redis",
  "serde",
  "serde_json",
