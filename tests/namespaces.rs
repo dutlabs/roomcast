@@ -1,10 +1,11 @@
 //! Dynamic namespace targeting and delivery.
 //!
-//! The binary has no event source yet, so these tests build the same Socket.IO
-//! layer `serve` builds and trigger the emits themselves. The WebSocket client
-//! is `tokio-tungstenite`, which already comes in through socketioxide's
-//! Engine.IO dependency; a Socket.IO client crate would add a much larger
-//! dependency for one handshake and a few packets.
+//! These tests check the socketioxide behaviour the server relies on, without
+//! running roomcast: they build their own dynamic namespace layer and trigger
+//! the emits themselves. The WebSocket client is `tokio-tungstenite`, which
+//! already comes in through socketioxide's Engine.IO dependency; a Socket.IO
+//! client crate would add a much larger dependency for one handshake and a few
+//! packets.
 
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
