@@ -29,6 +29,10 @@ pub struct FrappeConfig {
     pub redis_queue: Option<String>,
     /// The `default_site` key.
     pub default_site: Option<String>,
+    /// The `webserver_host` key: a host name or a full URL.
+    pub webserver_host: Option<String>,
+    /// The `webserver_port` key.
+    pub webserver_port: Option<u16>,
     /// The `developer_mode` key.
     #[serde(default, deserialize_with = "flag")]
     pub developer_mode: bool,
@@ -91,6 +95,13 @@ impl FrappeConfig {
             .default_site
             .take()
             .filter(|value| !value.is_empty());
+
+        self.webserver_host = self
+            .webserver_host
+            .take()
+            .filter(|value| !value.is_empty());
+
+        self.webserver_port = self.webserver_port.filter(|port| *port != 0);
     }
 
     /// Reads and normalizes one JSON file.
@@ -142,6 +153,14 @@ impl FrappeConfig {
 
         if let Some(site) = other.default_site {
             self.default_site = Some(site);
+        }
+
+        if let Some(host) = other.webserver_host {
+            self.webserver_host = Some(host);
+        }
+
+        if other.webserver_port.is_some() {
+            self.webserver_port = other.webserver_port;
         }
 
         if other.developer_mode {
@@ -209,6 +228,7 @@ mod tests {
             Some("redis://127.0.0.1:11001")
         );
         assert_eq!(config.default_site.as_deref(), Some("a.localhost"));
+        assert_eq!(config.webserver_port, Some(8001));
     }
 
     #[test]

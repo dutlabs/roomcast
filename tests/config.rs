@@ -301,3 +301,18 @@ fn fails_on_invalid_json() {
     let text = String::from_utf8(output.stderr).unwrap();
     assert!(text.contains("invalid JSON"));
 }
+
+#[test]
+fn reads_the_web_server_from_the_config() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("common_site_config.json");
+    write_config(&path, r#"{"webserver_port": 8001}"#);
+
+    let output = roomcast()
+        .args(["--config", path.to_str().unwrap(), "--print-config"])
+        .output()
+        .unwrap();
+    let text = stdout(output);
+
+    assert!(text.contains("http://127.0.0.1:8001"), "{text}");
+}
