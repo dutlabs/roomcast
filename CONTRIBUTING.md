@@ -31,6 +31,7 @@ cargo test --workspace --locked
 - Keep changes small and do not add features nobody asked for.
 - Write code, comments and docs in English.
 - Prefer readability over idiom; `return` at the end of a function is welcome.
+- Prefer `if` over `match` when it reads better.
 - Comment to explain why, not to repeat the line below.
 - `handlers.rs` and `rooms.rs` follow the order of Frappe's
   `frappe/realtime/handlers.py`.
