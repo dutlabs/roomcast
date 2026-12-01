@@ -28,15 +28,7 @@ use crate::config::Config;
 /// Shared state for authentication and client handlers.
 #[derive(Clone)]
 pub(in crate::server) struct ServerState {
-    #[expect(
-        dead_code,
-        reason = "auth and handlers read this state in the next slices"
-    )]
     pub(in crate::server) config: Arc<Config>,
-    #[expect(
-        dead_code,
-        reason = "auth and handlers read this state in the next slices"
-    )]
     pub(in crate::server) redis: Redis,
 }
 

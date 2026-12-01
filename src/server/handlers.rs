@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use socketioxide::extract::{Data, Extension, SocketRef, State};
 use socketioxide::socket::DisconnectReason;
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::ServerState;
 use super::auth::{self, Identity};
@@ -236,8 +236,21 @@ async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
         .ok();
 }
 
-async fn on_open_in_editor(Data(data): Data<serde_json::Value>) {
-    debug!("TODO open_in_editor: {data:?}");
+/// Dev only: forwards esbuild's "open in editor" request to Redis.
+async fn on_open_in_editor(Data(data): Data<serde_json::Value>, State(state): State<ServerState>) {
+    // Outside developer mode, nothing a browser sends here reaches Redis.
+    if !state.config.developer_mode {
+        return;
+    }
+
+    let published = state
+        .redis
+        .publish("open_in_editor", &data.to_string())
+        .await;
+
+    if let Err(err) = published {
+        warn!("cannot publish open_in_editor: {err}");
+    }
 }
 
 #[cfg(test)]

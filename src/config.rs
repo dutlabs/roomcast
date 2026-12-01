@@ -24,6 +24,8 @@ pub struct Config {
     pub redis: String,
     /// The default site for localhost connections.
     pub site: Option<String>,
+    /// Whether the bench is in developer mode; only the Frappe files set it.
+    pub developer_mode: bool,
 }
 
 impl Default for Config {
@@ -32,6 +34,7 @@ impl Default for Config {
             listen: format!("0.0.0.0:{DEFAULT_PORT}"),
             redis: DEFAULT_REDIS.to_string(),
             site: None,
+            developer_mode: false,
         }
     }
 }
@@ -54,6 +57,8 @@ impl Config {
         if let Some(site) = frappe.default_site {
             config.site = Some(site);
         }
+
+        config.developer_mode = frappe.developer_mode;
 
         return config;
     }
@@ -104,11 +109,13 @@ mod tests {
             socketio_uds: Some(PathBuf::from("/tmp/roomcast.sock")),
             redis_queue: Some("redis://127.0.0.1:11001".to_string()),
             default_site: Some("a.localhost".to_string()),
+            developer_mode: true,
         });
 
         assert_eq!(config.listen, "unix:/tmp/roomcast.sock");
         assert_eq!(config.redis, "redis://127.0.0.1:11001");
         assert_eq!(config.site.as_deref(), Some("a.localhost"));
+        assert!(config.developer_mode);
     }
 
     #[test]

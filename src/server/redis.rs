@@ -9,7 +9,6 @@ use crate::Result;
 #[derive(Clone)]
 pub(super) struct Redis {
     client: Client,
-    #[expect(dead_code, reason = "only get and publish read it, both still unused")]
     commands: ConnectionManager,
 }
 
@@ -36,7 +35,6 @@ impl Redis {
     }
 
     /// Publishes a message to a channel.
-    #[expect(dead_code, reason = "open_in_editor will publish with it")]
     pub(super) async fn publish(&self, channel: &str, message: &str) -> Result {
         let mut commands = self.commands.clone();
         let _: i64 = commands.publish(channel, message).await?;

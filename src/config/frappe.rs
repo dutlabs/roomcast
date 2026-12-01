@@ -7,7 +7,8 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use serde_json::{Value, json};
 
 use crate::Result;
 
@@ -28,6 +29,9 @@ pub struct FrappeConfig {
     pub redis_queue: Option<String>,
     /// The `default_site` key.
     pub default_site: Option<String>,
+    /// The `developer_mode` key.
+    #[serde(default, deserialize_with = "flag")]
+    pub developer_mode: bool,
 }
 
 impl FrappeConfig {
@@ -139,7 +143,21 @@ impl FrappeConfig {
         if let Some(site) = other.default_site {
             self.default_site = Some(site);
         }
+
+        if other.developer_mode {
+            self.developer_mode = true;
+        }
     }
+}
+
+/// Frappe writes flags as 0 or 1; a hand-edited file may use true or false.
+fn flag<'de, D>(deserializer: D) -> std::result::Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+
+    return Ok(value == json!(1) || value == json!(true));
 }
 
 /// Reads the bench root: FRAPPE_BENCH_ROOT or the current directory.
@@ -211,6 +229,21 @@ mod tests {
         let config = FrappeConfig::read_from_file(&path).unwrap();
 
         assert_eq!(config, FrappeConfig::default());
+    }
+
+    #[test]
+    fn reads_developer_mode_as_a_number_or_a_boolean() {
+        let read = |text: &str| {
+            return serde_json::from_str::<FrappeConfig>(text)
+                .unwrap()
+                .developer_mode;
+        };
+
+        assert!(read(r#"{"developer_mode": 1}"#));
+        assert!(read(r#"{"developer_mode": true}"#));
+        assert!(!read(r#"{"developer_mode": 0}"#));
+        assert!(!read(r#"{"developer_mode": false}"#));
+        assert!(!read("{}"));
     }
 
     #[test]
