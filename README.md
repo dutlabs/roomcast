@@ -22,12 +22,12 @@ To use it, change one line in the `Procfile` of your Frappe bench:
 
 ## How it works
 
-```mermaid
-flowchart LR
-    F[Frappe<br>web and workers] -- publish_realtime --> R[(Redis<br>events channel)]
-    R --> C[roomcast]
-    C <-- Socket.IO --> B[Browser<br>Desk]
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.svg">
+    <img src="docs/how-it-works.svg" width="640" alt="Frappe publishes to Redis, roomcast delivers to the browser">
+  </picture>
+</p>
 
 Frappe keeps publishing to Redis as it always did, and the Desk keeps using the
 same client. Only the process in the middle changes.
