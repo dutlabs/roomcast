@@ -1,13 +1,18 @@
 //! Frappe authentication for the dynamic site namespaces.
 //!
-//! Provisional and insecure: Frappe is never asked, so whatever the browser's
-//! cookies say is believed.
+//! The site and the origin are checked, but the user is still provisional and
+//! insecure: Frappe is never asked, so whatever the browser's cookies say is
+//! believed.
+
+mod request;
 
 use axum::http::HeaderMap;
 use axum::http::header::COOKIE;
 use percent_encoding::percent_decode_str;
-use socketioxide::extract::SocketRef;
+use socketioxide::extract::{SocketRef, State};
+use tracing::debug;
 
+use self::request::{same_origin, site_name};
 use super::ServerState;
 use super::handlers::OpenDocuments;
 
@@ -21,9 +26,30 @@ pub(super) struct Identity {
     pub(super) user_type: String,
 }
 
-/// Temporary authentication: accepts every connection and trusts its cookies.
-pub(super) async fn authenticate(socket: SocketRef) -> AuthResult {
-    let identity = identity_from_cookies(&socket.req_parts().headers);
+/// Checks the site and the origin, then trusts the cookies for the user.
+pub(super) async fn authenticate(
+    socket: SocketRef,
+    State(state): State<ServerState>,
+) -> AuthResult {
+    let headers = &socket.req_parts().headers;
+
+    // One site's namespace must not be reachable through another site's address.
+    let site = site_name(headers, state.config.site.as_deref());
+    if socket.ns().strip_prefix('/') != site.as_deref() {
+        debug!(
+            "connect rejected: namespace {} for site {site:?}",
+            socket.ns()
+        );
+        return Err("Invalid namespace");
+    }
+
+    // Browsers send cookies on cross-site WebSockets, so the page is checked here.
+    if !same_origin(headers) {
+        debug!("connect rejected: origin is not the host");
+        return Err("Invalid origin");
+    }
+
+    let identity = identity_from_cookies(headers);
 
     let _ = socket.extensions.insert(identity);
 

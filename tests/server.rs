@@ -265,7 +265,7 @@ fn connects_to_a_dynamic_site_namespace() {
         address,
         concat!(
             "GET /socket.io/?EIO=4&transport=polling HTTP/1.1\r\n",
-            "Host: localhost\r\n",
+            "Host: a.localhost\r\n",
             "Connection: close\r\n",
             "\r\n",
         ),
@@ -300,6 +300,26 @@ fn rejects_the_default_namespace() {
 
     assert_eq!(post_packet(address, &sid, "40"), "ok");
     let packet = wait_for_packet(address, &sid, "44");
+    assert!(packet.contains("Invalid namespace"), "{packet}");
+}
+
+#[test]
+fn rejects_the_namespace_of_another_site() {
+    let server = start(&["--listen", "127.0.0.1:0"]);
+    let address = tcp_address(&server.output);
+
+    let sid = session_id(&send_request(
+        address,
+        concat!(
+            "GET /socket.io/?EIO=4&transport=polling HTTP/1.1\r\n",
+            "Host: b.localhost\r\n",
+            "Connection: close\r\n",
+            "\r\n",
+        ),
+    ));
+
+    assert_eq!(post_packet(address, &sid, "40/a.localhost,"), "ok");
+    let packet = wait_for_packet(address, &sid, "44/a.localhost,");
     assert!(packet.contains("Invalid namespace"), "{packet}");
 }
 

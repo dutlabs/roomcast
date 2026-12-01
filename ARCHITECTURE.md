@@ -11,6 +11,7 @@ src/config.rs               Config: what the server needs to run
 src/config/frappe.rs        Frappe's config files and FRAPPE_* variables
 src/server.rs               serve: Socket.IO, signals, shutdown
 src/server/auth.rs          identity and middleware (provisional)
+src/server/auth/request.rs  site and origin read from the request
 src/server/bridge.rs        Redis events delivered to the sockets
 src/server/handlers.rs      client events and open document tracking
 src/server/flow_handlers.rs Flow events (stubs)

@@ -50,15 +50,15 @@ pub(crate) async fn serve(config: Config) -> Result {
         .with_state(state)
         .build_layer();
 
-    // The browser reaches the port from the site's origin. Mirroring any origin
-    // is provisional, until the Origin check comes with authentication.
+    // The browser reaches the port from the site's origin. Any origin is mirrored,
+    // as Frappe does; `authenticate` is where the origin is checked.
     let router = Router::new()
         .layer(layer)
         .layer(CorsLayer::very_permissive());
 
     // Only site namespaces are served: `/` is not a Frappe site, so a client
-    // connecting to it gets "Invalid namespace". The temporary authenticate
-    // middleware takes the identity from the cookies; real auth replaces it.
+    // connecting to it gets "Invalid namespace". The authenticate middleware
+    // still takes the user from the cookies; asking Frappe replaces that.
     io.dyn_ns("/{*site}", on_connect.with(authenticate))?;
     warn!("authentication is disabled: user cookies are trusted without asking Frappe");
 
