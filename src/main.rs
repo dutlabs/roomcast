@@ -10,7 +10,7 @@ use std::io::{IsTerminal, stderr};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use tracing::Level;
+use tracing::{Level, info};
 
 mod config;
 mod server;
@@ -81,7 +81,10 @@ fn run(ctx: &mut cli::Context, args: &Args) -> Result {
         .try_init()
         .map_err(|err| format!("cannot install the log subscriber: {err}"))?;
 
-    // serve is async; the process owns the runtime.
+    // The first line of the log says what is running.
+    info!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+
+    // Tokio runs the async serve; the process owns the runtime.
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
