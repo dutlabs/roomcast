@@ -16,9 +16,9 @@
   <rect x="420" y="14" width="200" height="68" rx="12" fill="#161b22" stroke="#3d444d" stroke-width="1.5"/>
   <text x="520" y="45" font-size="18" font-weight="600" fill="#e6edf3">Redis</text>
   <text x="520" y="65" font-size="13" fill="#9198a1">events channel</text>
-  <rect x="420" y="150" width="200" height="68" rx="12" fill="#e8703a" stroke="#e8703a" stroke-width="1.5"/>
-  <text x="520" y="181" font-size="18" font-weight="600" fill="#0d1117">roomcast</text>
-  <text x="520" y="201" font-size="13" fill="#0d1117">realtime server</text>
+  <rect x="420" y="150" width="200" height="68" rx="12" fill="#a5d6ff" stroke="#a5d6ff" stroke-width="1.5"/>
+  <text x="520" y="181" font-size="18" font-weight="600" fill="#0a3069">roomcast</text>
+  <text x="520" y="201" font-size="13" fill="#0a3069">realtime server</text>
   <rect x="20" y="150" width="200" height="68" rx="12" fill="#161b22" stroke="#3d444d" stroke-width="1.5"/>
   <text x="120" y="181" font-size="18" font-weight="600" fill="#e6edf3">Browser</text>
   <text x="120" y="201" font-size="13" fill="#9198a1">Desk</text>
