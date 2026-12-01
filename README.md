@@ -47,7 +47,7 @@ To pick a version or another directory:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/dutlabs/roomcast/main/install.sh |
-    ROOMCAST_VERSION=v0.1.0 ROOMCAST_INSTALL_DIR=/usr/local/bin sh
+    ROOMCAST_VERSION=v0.1.1 ROOMCAST_INSTALL_DIR=/usr/local/bin sh
 ```
 
 You can [read the script](install.sh) before running it, or download an archive
@@ -91,7 +91,7 @@ bench start
 The `socketio` process should log something like this:
 
 ```
-INFO roomcast 0.1.0
+INFO roomcast 0.1.1
 WARN authentication is disabled: user cookies are trusted without asking Frappe
 INFO listening on 0.0.0.0:9000
 INFO subscribed to Redis events
@@ -142,8 +142,8 @@ overrides the one above it:
 5. command-line options.
 
 The keys read from the files are `socketio_port`, `socketio_uds`, `redis_queue`,
-`default_site` and `developer_mode`. The bench root is the current directory, or
-`FRAPPE_BENCH_ROOT`.
+`default_site`, `webserver_host`, `webserver_port` and `developer_mode`. The
+bench root is the current directory, or `FRAPPE_BENCH_ROOT`.
 
 ## Status
 
