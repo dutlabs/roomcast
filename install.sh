@@ -13,10 +13,23 @@ fail() {
     exit 1
 }
 
+# The gnu build needs glibc 2.35 or newer; musl runs on any Linux.
+linux_libc() {
+    version=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')
+    major=${version%%.*}
+    minor=${version#*.}
+
+    if [ "$major" = 2 ] && [ "$minor" -ge 35 ]; then
+        echo gnu
+    else
+        echo musl
+    fi
+}
+
 detect_target() {
     case "$(uname -s)-$(uname -m)" in
-        Linux-x86_64)               echo "x86_64-unknown-linux-musl" ;;
-        Linux-aarch64|Linux-arm64)  echo "aarch64-unknown-linux-musl" ;;
+        Linux-x86_64)               echo "x86_64-unknown-linux-$(linux_libc)" ;;
+        Linux-aarch64|Linux-arm64)  echo "aarch64-unknown-linux-$(linux_libc)" ;;
         Darwin-x86_64)              echo "x86_64-apple-darwin" ;;
         Darwin-arm64)               echo "aarch64-apple-darwin" ;;
         *) fail "unsupported platform: $(uname -s) $(uname -m)" ;;

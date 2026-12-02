@@ -11,7 +11,6 @@ axum = "0.8"
 axum-unified-listener = "0.2"
 cli4rs = { version = "0.1.1", features = ["tracing"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-percent-encoding = "2"
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
@@ -29,3 +28,9 @@ tokio-tungstenite = "0.30"
 
 [lints.clippy]
 needless_return = "allow"
+
+[profile.release]
+# Smaller binaries, at the cost of a slower release build.
+strip         = true
+lto           = true
+codegen-units = 1
