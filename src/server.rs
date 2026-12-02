@@ -18,7 +18,7 @@ use socketioxide::SocketIo;
 use socketioxide::handler::ConnectHandler;
 use tokio::signal::unix::{SignalKind, signal};
 use tower_http::cors::CorsLayer;
-use tracing::{info, warn};
+use tracing::info;
 
 use self::auth::authenticate;
 use self::frappe::Frappe;
@@ -82,7 +82,6 @@ pub(crate) async fn serve(config: Config) -> Result {
     // connecting to it gets "Invalid namespace". The authenticate middleware
     // asks Frappe who the client is before any handler runs.
     io.dyn_ns("/{*site}", on_connect.with(authenticate))?;
-    warn!("permissions are not checked: any user may subscribe to any document");
 
     // A background task subscribes to Redis, receives the messages Frappe
     // publishes there and delivers them to Socket.IO.

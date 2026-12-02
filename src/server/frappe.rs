@@ -23,10 +23,14 @@ pub(super) const SITE_HEADER: HeaderName = HeaderName::from_static("x-frappe-sit
 /// The method that says who a credential belongs to.
 const USER_INFO_PATH: &str = "/api/method/frappe.realtime.get_user_info";
 
+/// The method that says whether a credential may read a document or a doctype.
+const HAS_PERMISSION_PATH: &str = "/api/method/frappe.realtime.has_permission";
+
 /// How long one call may take, as in the Python realtime.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What proves who the client is: the one header repeated to Frappe.
+#[derive(Clone)]
 pub(in crate::server) struct Credential {
     pub(in crate::server) name: HeaderName,
     pub(in crate::server) value: HeaderValue,
@@ -76,7 +80,7 @@ impl Frappe {
         credential: &Credential,
     ) -> Option<UserInfo> {
         let mut info: UserInfo = self
-            .get(USER_INFO_PATH, site, credential)
+            .get(USER_INFO_PATH, &[], site, credential)
             .await
             .inspect_err(|err| warn!("cannot authenticate with Frappe: {err}"))
             .ok()?;
@@ -86,7 +90,7 @@ impl Frappe {
         let lacks_apps = info.user_name != "Guest" && info.installed_apps.is_empty();
         if info.user_name.is_empty() || lacks_apps {
             info = self
-                .get(USER_INFO_PATH, site, credential)
+                .get(USER_INFO_PATH, &[], site, credential)
                 .await
                 .inspect_err(|err| warn!("cannot authenticate with Frappe: {err}"))
                 .ok()?;
@@ -96,10 +100,33 @@ impl Frappe {
         return Some(info).filter(|info| !info.user_name.is_empty());
     }
 
+    /// Asks Frappe whether the credential may read a doctype, or one document
+    /// of it when `name` is given. The error says why not: Frappe answers a
+    /// refusal with an error status.
+    pub(in crate::server) async fn has_permission(
+        &self,
+        site: &str,
+        credential: &Credential,
+        doctype: &str,
+        name: Option<&str>,
+    ) -> Result {
+        let query = [("doctype", doctype), ("name", name.unwrap_or_default())];
+        let allowed: bool = self
+            .get(HAS_PERMISSION_PATH, &query, site, credential)
+            .await?;
+
+        if !allowed {
+            return Err("Frappe does not allow it".into());
+        }
+
+        return Ok(());
+    }
+
     /// One GET call on behalf of a client; returns what Frappe put in `message`.
     async fn get<T: DeserializeOwned + Default>(
         &self,
         path: &str,
+        query: &[(&str, &str)],
         site: &str,
         credential: &Credential,
     ) -> Result<T> {
@@ -117,6 +144,7 @@ impl Frappe {
         let mut request = self
             .http
             .get(format!("{}{path}", self.url))
+            .query(query)
             .header(credential.name.clone(), credential.value.clone())
             .header(SITE_HEADER, site);
 
@@ -141,7 +169,7 @@ mod tests {
     use axum::http::{HeaderValue, StatusCode};
 
     use super::{Credential, Frappe, Redis, UserInfo};
-    use crate::testing::{ANA, EMPTY, fake_frappe, fake_redis};
+    use crate::testing::{ALLOWED, ANA, EMPTY, fake_frappe, fake_redis};
 
     /// Runs `get_user_info` for the cookie `sid=abc` on `a.localhost`.
     async fn authenticate(webserver_url: String, redis_url: String) -> Option<UserInfo> {
@@ -170,9 +198,9 @@ mod tests {
 
         let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0]["cookie"], "sid=abc");
-        assert_eq!(calls[0]["x-frappe-site-name"], "a.localhost");
-        assert_eq!(calls[0]["x-frappe-socket-secret"], "s3cret");
+        assert_eq!(calls[0].headers["cookie"], "sid=abc");
+        assert_eq!(calls[0].headers["x-frappe-site-name"], "a.localhost");
+        assert_eq!(calls[0].headers["x-frappe-socket-secret"], "s3cret");
     }
 
     #[tokio::test]
@@ -183,8 +211,12 @@ mod tests {
 
         assert!(info.is_some());
         let calls = calls.lock().unwrap();
-        assert!(!calls[0].contains_key("x-frappe-socket-secret"));
-        assert_eq!(calls[1]["x-frappe-socket-secret"], "s3cret");
+        assert!(
+            !calls[0]
+                .headers
+                .contains_key("x-frappe-socket-secret")
+        );
+        assert_eq!(calls[1].headers["x-frappe-socket-secret"], "s3cret");
     }
 
     #[tokio::test]
@@ -226,5 +258,68 @@ mod tests {
         let info = authenticate(web, fake_redis(&[Some("s3cret")])).await;
 
         assert!(info.is_none());
+    }
+
+    /// Asks `has_permission` for the cookie `sid=abc` on `a.localhost`.
+    async fn ask(webserver_url: String, redis_url: String, name: Option<&str>) -> crate::Result {
+        let frappe = Frappe::new(&webserver_url, Redis::new(&redis_url).unwrap()).unwrap();
+        let credential = Credential {
+            name: COOKIE,
+            value: HeaderValue::from_static("sid=abc"),
+        };
+
+        return frappe
+            .has_permission("a.localhost", &credential, "ToDo", name)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn asks_whether_the_user_may_read_a_doctype() {
+        let (web, calls) = fake_frappe(StatusCode::OK, &[ALLOWED]).await;
+
+        ask(web, fake_redis(&[Some("s3cret")]), None)
+            .await
+            .expect("allowed");
+
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(
+            calls[0].uri.path(),
+            "/api/method/frappe.realtime.has_permission"
+        );
+        assert_eq!(calls[0].uri.query(), Some("doctype=ToDo&name="));
+        assert_eq!(calls[0].headers["cookie"], "sid=abc");
+        assert_eq!(calls[0].headers["x-frappe-site-name"], "a.localhost");
+        assert_eq!(calls[0].headers["x-frappe-socket-secret"], "s3cret");
+    }
+
+    #[tokio::test]
+    async fn asks_about_one_document_with_its_name_encoded() {
+        let (web, calls) = fake_frappe(StatusCode::OK, &[ALLOWED]).await;
+
+        ask(web, fake_redis(&[None]), Some("A&B"))
+            .await
+            .expect("allowed");
+
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls[0].uri.query(), Some("doctype=ToDo&name=A%26B"));
+    }
+
+    #[tokio::test]
+    async fn refuses_when_frappe_answers_with_an_error() {
+        let (web, _) = fake_frappe(StatusCode::FORBIDDEN, &["{}"]).await;
+
+        let answer = ask(web, fake_redis(&[None]), Some("abc")).await;
+
+        assert!(answer.is_err());
+    }
+
+    #[tokio::test]
+    async fn refuses_when_frappe_says_no() {
+        let (web, _) = fake_frappe(StatusCode::OK, &[r#"{"message": false}"#]).await;
+
+        let answer = ask(web, fake_redis(&[None]), None).await;
+
+        assert!(answer.is_err());
     }
 }

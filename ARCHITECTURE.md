@@ -73,8 +73,12 @@ realtime does:
 4. Frappe's `get_user_info` must name the user. The call carries the secret kept
    in Redis and is repeated once if the answer is incomplete.
 
-Not done yet: `has_permission` always returns true, and there is no TLS for the
-call to Frappe. CORS mirrors any origin, as Frappe does; step 2 is the check.
+The `Identity` keeps the site and the credential, because `doctype_subscribe`,
+`doc_subscribe` and `doc_open` ask Frappe's `has_permission` on the user's behalf;
+any error, a refusal included, keeps the socket out of the room.
+
+Not done yet: `open_in_editor` is not blocked for Guest, and there is no TLS for
+the call to Frappe. CORS mirrors any origin, as Frappe does; step 2 is the check.
 
 ## Listening and shutdown
 

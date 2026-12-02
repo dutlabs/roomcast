@@ -7,24 +7,31 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use axum::Router;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::get;
 
 pub(crate) const ANA: &str = r#"{"message": {"user": "ana", "user_type": "System User",
     "installed_apps": ["frappe"]}}"#;
 pub(crate) const EMPTY: &str = r#"{"message": {}}"#;
+pub(crate) const ALLOWED: &str = r#"{"message": true}"#;
 
-/// The headers of the calls the fake Frappe received.
-pub(crate) type Calls = Arc<Mutex<Vec<HeaderMap>>>;
+/// What the fake Frappe received in one call.
+pub(crate) struct Call {
+    pub(crate) uri: Uri,
+    pub(crate) headers: HeaderMap,
+}
 
-/// A Frappe that gives one answer per call; the last one repeats.
+pub(crate) type Calls = Arc<Mutex<Vec<Call>>>;
+
+/// A Frappe that gives one answer per call, to any of its methods; the last
+/// one repeats.
 pub(crate) async fn fake_frappe(status: StatusCode, bodies: &[&'static str]) -> (String, Calls) {
     let bodies = Arc::new(Mutex::new(VecDeque::from(bodies.to_vec())));
     let calls = Calls::default();
     let seen = Arc::clone(&calls);
 
-    let handler = move |headers: HeaderMap| async move {
-        seen.lock().unwrap().push(headers);
+    let handler = move |uri: Uri, headers: HeaderMap| async move {
+        seen.lock().unwrap().push(Call { uri, headers });
 
         let mut bodies = bodies.lock().unwrap();
         let body = if bodies.len() > 1 {
@@ -36,7 +43,12 @@ pub(crate) async fn fake_frappe(status: StatusCode, bodies: &[&'static str]) -> 
         return (status, [("content-type", "application/json")], body);
     };
 
-    let router = Router::new().route("/api/method/frappe.realtime.get_user_info", get(handler));
+    let router = Router::new()
+        .route(
+            "/api/method/frappe.realtime.get_user_info",
+            get(handler.clone()),
+        )
+        .route("/api/method/frappe.realtime.has_permission", get(handler));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .unwrap();

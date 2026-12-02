@@ -14,11 +14,8 @@ To use it, change one line in the `Procfile` of your Frappe bench:
 ```
 
 > [!WARNING]
-> **roomcast does not check permissions yet.** It asks Frappe who each client is,
-> but then allows every subscription, so anyone Frappe accepts, Guests included,
-> can receive the events of any document. Use it for development and testing only,
-> never in production. It listens on all interfaces by default; on a network you
-> do not trust, add `--listen 127.0.0.1:9000`.
+> **roomcast is an early preview.** It listens on all interfaces by default; on a
+> network you do not trust, add `--listen 127.0.0.1:9000`.
 
 ## How it works
 
@@ -93,7 +90,6 @@ The `socketio` process should log something like this:
 
 ```
 INFO roomcast 0.1.1
-WARN permissions are not checked: any user may subscribe to any document
 INFO listening on 0.0.0.0:9000
 INFO subscribed to Redis events
 ```
@@ -158,7 +154,7 @@ roomcast is an early preview.
 | "Who is viewing this document"                    | ✅ Works                     |
 | Open in editor (developer mode)                   | ✅ Works                     |
 | Authentication                                    | ✅ Works                     |
-| Permission checks                                 | ❌ Not yet, all are allowed  |
+| Permission checks                                 | ✅ Works                     |
 | HTTPS to the Frappe web server (no TLS)           | ❌ Not yet                   |
 | Frappe Flow events                                | ❌ Not yet                   |
 | Custom `realtime/handlers.js` from other apps     | 🚫 Out of scope              |

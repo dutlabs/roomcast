@@ -1,7 +1,8 @@
 //! Frappe authentication for the dynamic site namespaces.
 //!
 //! A connection must be for its own site, come from that site's pages and carry
-//! a credential that Frappe recognizes. Permissions are not checked yet.
+//! a credential that Frappe recognizes. Each client event then asks Frappe
+//! for the permission it needs.
 
 use axum::http::header::{AUTHORIZATION, COOKIE, HOST, ORIGIN};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Uri};
@@ -9,7 +10,7 @@ use socketioxide::extract::{SocketRef, State};
 use tracing::debug;
 
 use super::ServerState;
-use super::frappe::{Credential, SITE_HEADER};
+use super::frappe::{Credential, Frappe, SITE_HEADER};
 use super::handlers::OpenDocuments;
 
 /// The reason a connection is refused, as the browser receives it.
@@ -20,6 +21,10 @@ pub(super) type AuthResult = std::result::Result<(), &'static str>;
 pub(super) struct Identity {
     pub(super) user_name: String,
     pub(super) user_type: String,
+    // What it takes to ask Frappe things on this user's behalf.
+    pub(super) site: String,
+    pub(super) credential: Credential,
+    pub(super) frappe: Frappe,
     // Kept for future app handlers: Frappe runs them per installed app.
     #[expect(dead_code, reason = "no app handlers yet")]
     pub(super) installed_apps: Vec<String>,
@@ -65,6 +70,9 @@ pub(super) async fn authenticate(
     let _ = socket.extensions.insert(Identity {
         user_name: info.user_name,
         user_type: info.user_type,
+        site,
+        credential,
+        frappe: state.frappe.clone(),
         installed_apps: info.installed_apps,
     });
 
@@ -73,14 +81,15 @@ pub(super) async fn authenticate(
     return Ok(());
 }
 
-/// Temporary permission check; always allows until the Frappe call exists.
-pub(super) async fn has_permission(
-    _state: &ServerState,
-    _identity: &Identity,
-    _doctype: &str,
-    _name: Option<&str>,
-) -> bool {
-    return true;
+impl Identity {
+    /// Asks Frappe whether this user may read a doctype, or one document of it
+    /// when `name` is given.
+    pub(super) async fn has_permission(&self, doctype: &str, name: Option<&str>) -> crate::Result {
+        return self
+            .frappe
+            .has_permission(&self.site, &self.credential, doctype, name)
+            .await;
+    }
 }
 
 /// The site the client is asking for, in Frappe's order of precedence.

@@ -7,7 +7,7 @@ use socketioxide::socket::DisconnectReason;
 use tracing::{debug, warn};
 
 use super::ServerState;
-use super::auth::{self, Identity};
+use super::auth::Identity;
 use super::flow_handlers;
 use super::rooms::{self, doc_room, doctype_room, open_doc_room, task_room, user_room};
 use super::rooms::{SITE_ROOM, WEBSITE_ROOM};
@@ -88,7 +88,6 @@ async fn on_doctype_subscribe(
     socket: SocketRef,
     Data(doctype): Data<String>,
     Extension(identity): Extension<Identity>,
-    State(state): State<ServerState>,
 ) {
     let room = doctype_room(&doctype);
 
@@ -96,8 +95,8 @@ async fn on_doctype_subscribe(
         return;
     }
 
-    if !auth::has_permission(&state, &identity, &doctype, None).await {
-        debug!("doctype_subscribe denied: {doctype}");
+    if let Err(err) = identity.has_permission(&doctype, None).await {
+        debug!("doctype_subscribe denied: {doctype}: {err}");
         return;
     }
 
@@ -124,7 +123,6 @@ async fn on_doc_subscribe(
     socket: SocketRef,
     Data((doctype, docname)): Data<(String, String)>,
     Extension(identity): Extension<Identity>,
-    State(state): State<ServerState>,
 ) {
     let room = doc_room(&doctype, &docname);
 
@@ -132,8 +130,11 @@ async fn on_doc_subscribe(
         return;
     }
 
-    if !auth::has_permission(&state, &identity, &doctype, Some(docname.as_str())).await {
-        debug!("doc_subscribe denied: {doctype}/{docname}");
+    if let Err(err) = identity
+        .has_permission(&doctype, Some(&docname))
+        .await
+    {
+        debug!("doc_subscribe denied: {doctype}/{docname}: {err}");
         return;
     }
 
@@ -149,7 +150,6 @@ async fn on_doc_open(
     Data((doctype, docname)): Data<(String, String)>,
     Extension(identity): Extension<Identity>,
     Extension(documents): Extension<OpenDocuments>,
-    State(state): State<ServerState>,
 ) {
     let room = open_doc_room(&doctype, &docname);
 
@@ -158,8 +158,11 @@ async fn on_doc_open(
         return;
     }
 
-    if !auth::has_permission(&state, &identity, &doctype, Some(docname.as_str())).await {
-        debug!("doc_open denied: {doctype}/{docname}");
+    if let Err(err) = identity
+        .has_permission(&doctype, Some(&docname))
+        .await
+    {
+        debug!("doc_open denied: {doctype}/{docname}: {err}");
         return;
     }
 
@@ -259,9 +262,11 @@ mod tests {
     use std::time::Duration;
 
     use axum::Router;
+    use axum::http::header::COOKIE;
+    use axum::http::{HeaderValue, StatusCode};
     use futures_util::{SinkExt, StreamExt};
     use socketioxide::SocketIo;
-    use socketioxide::extract::{Data, Extension, SocketRef};
+    use socketioxide::extract::{Data, Extension, SocketRef, State};
     use socketioxide::handler::ConnectHandler;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -271,19 +276,30 @@ mod tests {
 
     use super::super::ServerState;
     use super::super::auth::{AuthResult, Identity};
-    use super::super::frappe::Frappe;
+    use super::super::frappe::{Credential, Frappe};
     use super::super::redis::Redis;
     use super::{OpenDocuments, on_connect};
     use crate::config::Config;
+    use crate::testing::{ALLOWED, fake_frappe, fake_redis};
 
     type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
     /// Stands in for `authenticate`: the connect payload names the user.
-    async fn identify(socket: SocketRef, Data(auth): Data<serde_json::Value>) -> AuthResult {
+    async fn identify(
+        socket: SocketRef,
+        Data(auth): Data<serde_json::Value>,
+        State(state): State<ServerState>,
+    ) -> AuthResult {
         let user_name = auth["user"].as_str().ok_or("missing user")?;
         let identity = Identity {
             user_name: user_name.to_string(),
             user_type: "System User".to_string(),
+            site: "a.localhost".to_string(),
+            credential: Credential {
+                name: COOKIE,
+                value: HeaderValue::from_static("sid=abc"),
+            },
+            frappe: state.frappe.clone(),
             installed_apps: Vec::new(),
         };
 
@@ -292,11 +308,18 @@ mod tests {
         return Ok(());
     }
 
-    /// Serves the real handlers; the receiver yields once per ready socket.
+    /// Serves the real handlers over a Frappe that allows everything.
     async fn start() -> (String, UnboundedReceiver<()>) {
+        return start_with(StatusCode::OK, ALLOWED).await;
+    }
+
+    /// Serves the real handlers over a Frappe that always answers `body`; the
+    /// receiver yields once per ready socket.
+    async fn start_with(status: StatusCode, body: &'static str) -> (String, UnboundedReceiver<()>) {
+        let (web, _) = fake_frappe(status, &[body]).await;
         let config = Config::default();
-        let redis = Redis::new(&config.redis).unwrap();
-        let frappe = Frappe::new(&config.webserver_url, redis.clone()).unwrap();
+        let redis = Redis::new(&fake_redis(&[Some("s3cret")])).unwrap();
+        let frappe = Frappe::new(&web, redis.clone()).unwrap();
         let state = ServerState {
             config: Arc::new(config),
             frappe,
@@ -392,6 +415,21 @@ mod tests {
                 return;
             }
         }
+    }
+
+    #[tokio::test]
+    async fn does_not_open_a_document_that_frappe_refuses() {
+        let (url, mut ready) = start_with(StatusCode::FORBIDDEN, "{}").await;
+        let mut alice = open_task(&url, &mut ready, "alice").await;
+
+        // Being listed as a viewer would show that the document was opened.
+        let viewers = timeout(
+            Duration::from_millis(500),
+            expect_viewers(&mut alice, &["alice"]),
+        )
+        .await;
+
+        assert!(viewers.is_err());
     }
 
     #[tokio::test]
