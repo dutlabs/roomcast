@@ -14,6 +14,8 @@ use tracing::{Level, info};
 
 mod config;
 mod server;
+#[cfg(test)]
+mod testing;
 
 /// Result is what roomcast returns: `()` on success, a boxed error otherwise.
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;

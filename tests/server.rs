@@ -257,7 +257,7 @@ fn allows_cross_origin_polling_with_credentials() {
 }
 
 #[test]
-fn connects_to_a_dynamic_site_namespace() {
+fn rejects_a_connection_without_a_credential() {
     let server = start(&["--listen", "127.0.0.1:0", "--log-level", "debug"]);
     let address = tcp_address(&server.output);
 
@@ -272,15 +272,9 @@ fn connects_to_a_dynamic_site_namespace() {
     ));
 
     assert_eq!(post_packet(address, &sid, "40/a.localhost,"), "ok");
-    wait_for_packet(address, &sid, "40/a.localhost,");
-    wait_for_log(&server.lines, "Socket.IO connected: /a.localhost");
-
-    assert_eq!(
-        post_packet(address, &sid, "42/a.localhost,[\"ping\"]"),
-        "ok"
-    );
-    let pong = wait_for_packet(address, &sid, "42/a.localhost,");
-    assert!(pong.contains("\"pong\""), "{pong}");
+    let packet = wait_for_packet(address, &sid, "44/a.localhost,");
+    assert!(packet.contains("No authentication method used"), "{packet}");
+    wait_for_log(&server.lines, "connect rejected: no credential");
 }
 
 #[test]

@@ -14,11 +14,11 @@ To use it, change one line in the `Procfile` of your Frappe bench:
 ```
 
 > [!WARNING]
-> **roomcast has no authentication yet.** It believes whatever the browser's
-> cookies say and allows every subscription, so anyone who can reach the port can
-> receive any user's events. Use it for local development and testing only, never
-> in production. It listens on all interfaces by default; on a network you do not
-> trust, add `--listen 127.0.0.1:9000`.
+> **roomcast does not check permissions yet.** It asks Frappe who each client is,
+> but then allows every subscription, so anyone Frappe accepts, Guests included,
+> can receive the events of any document. Use it for development and testing only,
+> never in production. It listens on all interfaces by default; on a network you
+> do not trust, add `--listen 127.0.0.1:9000`.
 
 ## How it works
 
@@ -41,7 +41,8 @@ curl -LsSf https://raw.githubusercontent.com/dutlabs/roomcast/main/install.sh | 
 ```
 
 It installs the newest release into `~/.local/bin`. Run the same command again to
-update.
+update. On Linux it picks the glibc build when the system has glibc 2.35 or newer,
+and the static musl build otherwise.
 
 To pick a version or another directory:
 
@@ -92,7 +93,7 @@ The `socketio` process should log something like this:
 
 ```
 INFO roomcast 0.1.1
-WARN authentication is disabled: user cookies are trusted without asking Frappe
+WARN permissions are not checked: any user may subscribe to any document
 INFO listening on 0.0.0.0:9000
 INFO subscribed to Redis events
 ```
@@ -156,8 +157,9 @@ roomcast is an early preview.
 | Document, doctype and task subscriptions          | ✅ Works                     |
 | "Who is viewing this document"                    | ✅ Works                     |
 | Open in editor (developer mode)                   | ✅ Works                     |
-| Authentication                                    | ❌ Not yet                   |
+| Authentication                                    | ✅ Works                     |
 | Permission checks                                 | ❌ Not yet, all are allowed  |
+| HTTPS to the Frappe web server (no TLS)           | ❌ Not yet                   |
 | Frappe Flow events                                | ❌ Not yet                   |
 | Custom `realtime/handlers.js` from other apps     | 🚫 Out of scope              |
 | Windows                                           | 🚫 Not supported             |
@@ -167,6 +169,10 @@ roomcast does not run JavaScript. If one of your apps ships its own
 
 ## Troubleshooting
 
+- **The browser cannot connect:** run with `--log-level debug` to see why it was
+  rejected. roomcast calls the Frappe web server at `http://127.0.0.1:8000`
+  unless `webserver_host` or `webserver_port` say otherwise, and it needs the
+  Redis of `redis_queue`.
 - **`roomcast: command not found` in `bench start`:** add `~/.local/bin` to your
   `PATH`, or use the full path in the `Procfile`.
 - **The port is already in use:** another realtime server is still running. Stop

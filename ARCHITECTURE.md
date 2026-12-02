@@ -7,14 +7,15 @@ roomcast delivers them to Socket.IO namespaces and rooms.
 
 ```
 src/main.rs                 command line, logging and the Tokio runtime
+src/testing.rs              fake Redis and web server, tests only
 src/config.rs               Config: what the server needs to run
 src/config/frappe.rs        Frappe's config files and FRAPPE_* variables
 src/server.rs               serve: Socket.IO, signals, shutdown
-src/server/auth.rs          identity and middleware (provisional)
-src/server/auth/request.rs  site and origin read from the request
+src/server/auth.rs          identity, authentication middleware and request checks
 src/server/bridge.rs        Redis events delivered to the sockets
 src/server/handlers.rs      client events and open document tracking
 src/server/flow_handlers.rs Flow events (stubs)
+src/server/frappe.rs        the Frappe web server: calls and credential
 src/server/redis.rs         Redis commands and pub/sub
 src/server/rooms.rs         room names shared with Frappe
 ```
@@ -62,9 +63,18 @@ for a site with no connections is dropped; nobody would receive it anyway.
 
 ## Authentication
 
-Not implemented. `authenticate` takes the identity from the unverified `user_id`
-and `system_user` cookies, `has_permission` always returns true, and CORS accepts
-any origin. All three must change before production use.
+`authenticate` runs before a socket joins a site's namespace, as Frappe's Python
+realtime does:
+
+1. the namespace must be the site, read from `X-Frappe-Site-Name`, the default
+   site on localhost, `Origin` or `Host`;
+2. an `Origin`, when sent, must have the host name of `Host`;
+3. the client must send `Authorization` or the `sid` cookie;
+4. Frappe's `get_user_info` must name the user. The call carries the secret kept
+   in Redis and is repeated once if the answer is incomplete.
+
+Not done yet: `has_permission` always returns true, and there is no TLS for the
+call to Frappe. CORS mirrors any origin, as Frappe does; step 2 is the check.
 
 ## Listening and shutdown
 

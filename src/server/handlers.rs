@@ -271,6 +271,7 @@ mod tests {
 
     use super::super::ServerState;
     use super::super::auth::{AuthResult, Identity};
+    use super::super::frappe::Frappe;
     use super::super::redis::Redis;
     use super::{OpenDocuments, on_connect};
     use crate::config::Config;
@@ -283,6 +284,7 @@ mod tests {
         let identity = Identity {
             user_name: user_name.to_string(),
             user_type: "System User".to_string(),
+            installed_apps: Vec::new(),
         };
 
         let _ = socket.extensions.insert(identity);
@@ -294,8 +296,10 @@ mod tests {
     async fn start() -> (String, UnboundedReceiver<()>) {
         let config = Config::default();
         let redis = Redis::new(&config.redis).unwrap();
+        let frappe = Frappe::new(&config.webserver_url, redis.clone()).unwrap();
         let state = ServerState {
             config: Arc::new(config),
+            frappe,
             redis,
         };
         let (layer, io) = SocketIo::builder()
@@ -362,6 +366,28 @@ mod tests {
             if let Message::Text(text) = message
                 && text.contains("\"doc_viewers\"")
                 && text.contains(&expected)
+            {
+                return;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn answers_ping_with_pong() {
+        let (url, mut ready) = start().await;
+        let mut alice = open_task(&url, &mut ready, "alice").await;
+
+        send(&mut alice, r#"42/a.localhost,["ping"]"#).await;
+
+        loop {
+            let message = timeout(Duration::from_secs(5), alice.next())
+                .await
+                .expect("a pong")
+                .expect("an open websocket")
+                .expect("a websocket message");
+
+            if let Message::Text(text) = message
+                && text.contains("\"pong\"")
             {
                 return;
             }

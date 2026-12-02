@@ -1,29 +1,31 @@
 //! Frappe authentication for the dynamic site namespaces.
 //!
-//! The site and the origin are checked, but the user is still provisional and
-//! insecure: Frappe is never asked, so whatever the browser's cookies say is
-//! believed.
+//! A connection must be for its own site, come from that site's pages and carry
+//! a credential that Frappe recognizes. Permissions are not checked yet.
 
-use axum::http::header::{COOKIE, HOST, ORIGIN};
-use axum::http::{HeaderMap, HeaderName, Uri};
-use percent_encoding::percent_decode_str;
+use axum::http::header::{AUTHORIZATION, COOKIE, HOST, ORIGIN};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Uri};
 use socketioxide::extract::{SocketRef, State};
 use tracing::debug;
 
 use super::ServerState;
+use super::frappe::{Credential, SITE_HEADER};
 use super::handlers::OpenDocuments;
 
-/// What authentication can fail with for now.
+/// The reason a connection is refused, as the browser receives it.
 pub(super) type AuthResult = std::result::Result<(), &'static str>;
 
-/// Per-socket identity, temporary until Frappe authentication lands.
+/// Who is on a socket, as Frappe said when it connected.
 #[derive(Clone)]
 pub(super) struct Identity {
     pub(super) user_name: String,
     pub(super) user_type: String,
+    // Kept for future app handlers: Frappe runs them per installed app.
+    #[expect(dead_code, reason = "no app handlers yet")]
+    pub(super) installed_apps: Vec<String>,
 }
 
-/// Checks the site and the origin, then trusts the cookies for the user.
+/// Lets in only a client that Frappe recognizes.
 pub(super) async fn authenticate(
     socket: SocketRef,
     State(state): State<ServerState>,
@@ -31,8 +33,8 @@ pub(super) async fn authenticate(
     let headers = &socket.req_parts().headers;
 
     // One site's namespace must not be reachable through another site's address.
-    let site = site_name(headers, state.config.site.as_deref());
-    if socket.ns().strip_prefix('/') != site.as_deref() {
+    let site = site_name(headers, state.config.site.as_deref()).unwrap_or_default();
+    if socket.ns().strip_prefix('/') != Some(site.as_str()) {
         debug!(
             "connect rejected: namespace {} for site {site:?}",
             socket.ns()
@@ -46,9 +48,25 @@ pub(super) async fn authenticate(
         return Err("Invalid origin");
     }
 
-    let identity = identity_from_cookies(headers);
+    let Some(credential) = credential(headers) else {
+        debug!("connect rejected: no credential");
+        return Err("No authentication method used. Use cookie or authorization header.");
+    };
 
-    let _ = socket.extensions.insert(identity);
+    let Some(info) = state
+        .frappe
+        .get_user_info(&site, &credential)
+        .await
+    else {
+        debug!("connect rejected: Frappe does not recognize the credential");
+        return Err("Unauthorized");
+    };
+
+    let _ = socket.extensions.insert(Identity {
+        user_name: info.user_name,
+        user_type: info.user_type,
+        installed_apps: info.installed_apps,
+    });
 
     // Session state must exist before any client event can arrive.
     let _ = socket.extensions.insert(OpenDocuments::default());
@@ -64,9 +82,6 @@ pub(super) async fn has_permission(
 ) -> bool {
     return true;
 }
-
-/// The header a proxy uses to say which site the request is for.
-const SITE_HEADER: HeaderName = HeaderName::from_static("x-frappe-site-name");
 
 /// The site the client is asking for, in Frappe's order of precedence.
 fn site_name(headers: &HeaderMap, default_site: Option<&str>) -> Option<String> {
@@ -103,6 +118,37 @@ fn same_origin(headers: &HeaderMap) -> bool {
     return hostname(origin) == hostname(host);
 }
 
+/// The `Authorization` header or, without one, the `sid` cookie alone.
+fn credential(headers: &HeaderMap) -> Option<Credential> {
+    if let Some(authorization) = header(headers, AUTHORIZATION) {
+        let value = HeaderValue::from_str(authorization).ok()?;
+        return Some(Credential {
+            name: AUTHORIZATION,
+            value,
+        });
+    }
+
+    // The other cookies are none of Frappe's business here.
+    let sid = sid(headers)?;
+    let value = HeaderValue::from_str(&format!("sid={sid}")).ok()?;
+
+    return Some(Credential {
+        name: COOKIE,
+        value,
+    });
+}
+
+/// The `sid` cookie, as sent: it is hexadecimal, so there is nothing to decode.
+fn sid(headers: &HeaderMap) -> Option<&str> {
+    for pair in header(headers, COOKIE)?.split(';') {
+        if let Some(("sid", value)) = pair.trim().split_once('=') {
+            return Some(value).filter(|value| !value.is_empty());
+        }
+    }
+
+    return None;
+}
+
 /// The host name of a `Host` or `Origin` value, without scheme or port.
 fn hostname(value: &str) -> Option<String> {
     let uri = value.parse::<Uri>().ok()?;
@@ -117,87 +163,119 @@ fn header(headers: &HeaderMap, name: HeaderName) -> Option<&str> {
     return Some(value).filter(|value| !value.is_empty());
 }
 
-/// Builds the identity from the `user_id` and `system_user` cookies that Frappe
-/// sets at login; without them the client is a Guest.
-fn identity_from_cookies(headers: &HeaderMap) -> Identity {
-    let user_name = cookie(headers, "user_id")
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "Guest".to_string());
-
-    let user_type = if cookie(headers, "system_user").as_deref() == Some("yes") {
-        "System User"
-    } else {
-        "Website User"
-    };
-
-    return Identity {
-        user_name,
-        user_type: user_type.to_string(),
-    };
-}
-
-/// Reads one cookie, percent-decoded because Frappe encodes the values.
-fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
-    let header = headers.get(COOKIE)?.to_str().ok()?;
-
-    for pair in header.split(';') {
-        if let Some((key, value)) = pair.trim().split_once('=')
-            && key == name
-        {
-            let value = percent_decode_str(value).decode_utf8_lossy();
-            return Some(value.into_owned());
-        }
-    }
-
-    return None;
-}
-
 #[cfg(test)]
 mod tests {
-    mod identity {
+    mod connect {
+        use std::time::Duration;
+
+        use axum::Router;
         use axum::http::header::COOKIE;
-        use axum::http::{HeaderMap, HeaderValue};
+        use axum::http::{HeaderValue, StatusCode};
+        use futures_util::{SinkExt, StreamExt};
+        use socketioxide::SocketIo;
+        use socketioxide::extract::{Extension, SocketRef};
+        use socketioxide::handler::ConnectHandler;
+        use tokio::net::TcpListener;
+        use tokio::sync::mpsc::unbounded_channel;
+        use tokio::time::timeout;
+        use tokio_tungstenite::connect_async;
+        use tokio_tungstenite::tungstenite::Message;
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-        use super::super::identity_from_cookies;
+        use super::super::{Identity, ServerState, authenticate};
+        use crate::testing::{ANA, EMPTY, fake_frappe, fake_redis};
 
-        fn cookies(value: &'static str) -> HeaderMap {
-            let mut headers = HeaderMap::new();
-            headers.insert(COOKIE, HeaderValue::from_static(value));
-            return headers;
+        /// Connects to `/a.localhost` with a `sid` cookie. Returns the packet that
+        /// answers the connect and, when it was accepted, the user's name.
+        async fn connect(user_info: &'static str) -> (String, Option<String>) {
+            let (web, _) = fake_frappe(StatusCode::OK, &[user_info]).await;
+            let redis = fake_redis(&[Some("s3cret")]);
+
+            // The test connects by IP, so the site comes from `default_site`.
+            let (layer, io) = SocketIo::builder()
+                .with_state(ServerState::for_tests(web, redis, Some("a.localhost")))
+                .build_layer();
+
+            let (sender, mut users) = unbounded_channel();
+            let handler = move |_: SocketRef, Extension(identity): Extension<Identity>| {
+                let sender = sender.clone();
+                async move {
+                    sender.send(identity.user_name).ok();
+                }
+            };
+            io.dyn_ns("/{*site}", handler.with(authenticate))
+                .unwrap();
+
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                axum::serve(listener, Router::new().layer(layer))
+                    .await
+                    .unwrap();
+            });
+
+            let url = format!("ws://{address}/socket.io/?EIO=4&transport=websocket");
+            let mut request = url.into_client_request().unwrap();
+            request
+                .headers_mut()
+                .insert(COOKIE, HeaderValue::from_static("sid=abc"));
+            let (mut client, _) = connect_async(request)
+                .await
+                .expect("websocket connects");
+            client
+                .send(Message::Text("40/a.localhost,".into()))
+                .await
+                .unwrap();
+
+            // The Engine.IO open packet comes first; `4x` is a Socket.IO answer.
+            let answer = loop {
+                let message = timeout(Duration::from_secs(5), client.next())
+                    .await
+                    .expect("an answer")
+                    .expect("an open websocket")
+                    .expect("a websocket message");
+
+                if let Message::Text(text) = message
+                    && text.starts_with('4')
+                {
+                    break text.to_string();
+                }
+            };
+
+            // The connect handler only runs for an accepted socket.
+            let user = if answer.starts_with("40") {
+                timeout(Duration::from_secs(5), users.recv())
+                    .await
+                    .expect("a connect handler")
+            } else {
+                None
+            };
+
+            return (answer, user);
         }
 
-        #[test]
-        fn reads_a_system_user_from_the_cookies() {
-            let headers = cookies("sid=abc; system_user=yes; user_id=ana%40example.com");
-            let identity = identity_from_cookies(&headers);
+        #[tokio::test]
+        async fn accepts_the_user_that_frappe_names() {
+            let (answer, user) = connect(ANA).await;
 
-            assert_eq!(identity.user_name, "ana@example.com");
-            assert_eq!(identity.user_type, "System User");
+            assert!(answer.starts_with("40/a.localhost,"), "{answer}");
+            assert_eq!(user.as_deref(), Some("ana"));
         }
 
-        #[test]
-        fn reads_a_website_user_from_the_cookies() {
-            let headers = cookies("system_user=no; user_id=bob%40example.com");
-            let identity = identity_from_cookies(&headers);
+        #[tokio::test]
+        async fn refuses_a_credential_frappe_does_not_recognize() {
+            let (answer, user) = connect(EMPTY).await;
 
-            assert_eq!(identity.user_name, "bob@example.com");
-            assert_eq!(identity.user_type, "Website User");
-        }
-
-        #[test]
-        fn is_a_guest_without_cookies() {
-            let identity = identity_from_cookies(&HeaderMap::new());
-
-            assert_eq!(identity.user_name, "Guest");
-            assert_eq!(identity.user_type, "Website User");
+            assert!(answer.contains("Unauthorized"), "{answer}");
+            assert_eq!(user, None);
         }
     }
 
     mod request {
-        use axum::http::header::{HOST, ORIGIN};
+        use axum::http::header::{AUTHORIZATION, COOKIE, HOST, ORIGIN};
         use axum::http::{HeaderMap, HeaderName, HeaderValue};
 
-        use super::super::{SITE_HEADER, hostname, same_origin, site_name};
+        use super::super::{SITE_HEADER, credential, hostname, same_origin, site_name};
 
         fn headers(pairs: &[(HeaderName, &'static str)]) -> HeaderMap {
             let mut headers = HeaderMap::new();
@@ -261,6 +339,30 @@ mod tests {
             ]));
             assert!(!same(&[(HOST, "a.localhost"), (ORIGIN, "null")]));
             assert!(!same(&[(ORIGIN, "http://a.localhost")]));
+        }
+
+        #[test]
+        fn prefers_the_authorization_header() {
+            let both = headers(&[(AUTHORIZATION, "token a:b"), (COOKIE, "sid=abc")]);
+            let found = credential(&both).expect("a credential");
+
+            assert_eq!(found.name, AUTHORIZATION);
+            assert_eq!(found.value, "token a:b");
+        }
+
+        #[test]
+        fn keeps_only_the_sid_cookie() {
+            let cookies = headers(&[(COOKIE, "user_id=ana; sid=abc; system_user=yes")]);
+            let found = credential(&cookies).expect("a credential");
+
+            assert_eq!(found.name, COOKIE);
+            assert_eq!(found.value, "sid=abc");
+        }
+
+        #[test]
+        fn has_no_credential_without_sid_or_authorization() {
+            assert!(credential(&headers(&[])).is_none());
+            assert!(credential(&headers(&[(COOKIE, "user_id=ana; sid=")])).is_none());
         }
     }
 }

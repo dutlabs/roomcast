@@ -26,7 +26,6 @@ impl Redis {
     }
 
     /// Reads a string key.
-    #[expect(dead_code, reason = "authentication will read the socket.io secret")]
     pub(super) async fn get(&self, key: &str) -> Result<Option<String>> {
         let mut commands = self.commands.clone();
         let value: Option<String> = commands.get(key).await?;
