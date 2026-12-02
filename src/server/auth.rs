@@ -154,104 +154,113 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::header::{COOKIE, HOST, ORIGIN};
-    use axum::http::{HeaderMap, HeaderName, HeaderValue};
+    mod identity {
+        use axum::http::header::COOKIE;
+        use axum::http::{HeaderMap, HeaderValue};
 
-    use super::{SITE_HEADER, hostname, identity_from_cookies, same_origin, site_name};
+        use super::super::identity_from_cookies;
 
-    fn cookies(value: &'static str) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert(COOKIE, HeaderValue::from_static(value));
-        return headers;
-    }
-
-    #[test]
-    fn reads_a_system_user_from_the_cookies() {
-        let headers = cookies("sid=abc; system_user=yes; user_id=ana%40example.com");
-        let identity = identity_from_cookies(&headers);
-
-        assert_eq!(identity.user_name, "ana@example.com");
-        assert_eq!(identity.user_type, "System User");
-    }
-
-    #[test]
-    fn reads_a_website_user_from_the_cookies() {
-        let headers = cookies("system_user=no; user_id=bob%40example.com");
-        let identity = identity_from_cookies(&headers);
-
-        assert_eq!(identity.user_name, "bob@example.com");
-        assert_eq!(identity.user_type, "Website User");
-    }
-
-    #[test]
-    fn is_a_guest_without_cookies() {
-        let identity = identity_from_cookies(&HeaderMap::new());
-
-        assert_eq!(identity.user_name, "Guest");
-        assert_eq!(identity.user_type, "Website User");
-    }
-
-    fn headers(pairs: &[(HeaderName, &'static str)]) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        for (name, value) in pairs {
-            headers.insert(name.clone(), HeaderValue::from_static(value));
+        fn cookies(value: &'static str) -> HeaderMap {
+            let mut headers = HeaderMap::new();
+            headers.insert(COOKIE, HeaderValue::from_static(value));
+            return headers;
         }
-        return headers;
+
+        #[test]
+        fn reads_a_system_user_from_the_cookies() {
+            let headers = cookies("sid=abc; system_user=yes; user_id=ana%40example.com");
+            let identity = identity_from_cookies(&headers);
+
+            assert_eq!(identity.user_name, "ana@example.com");
+            assert_eq!(identity.user_type, "System User");
+        }
+
+        #[test]
+        fn reads_a_website_user_from_the_cookies() {
+            let headers = cookies("system_user=no; user_id=bob%40example.com");
+            let identity = identity_from_cookies(&headers);
+
+            assert_eq!(identity.user_name, "bob@example.com");
+            assert_eq!(identity.user_type, "Website User");
+        }
+
+        #[test]
+        fn is_a_guest_without_cookies() {
+            let identity = identity_from_cookies(&HeaderMap::new());
+
+            assert_eq!(identity.user_name, "Guest");
+            assert_eq!(identity.user_type, "Website User");
+        }
     }
 
-    #[test]
-    fn reads_the_host_name() {
-        let name = |value| hostname(value);
+    mod request {
+        use axum::http::header::{HOST, ORIGIN};
+        use axum::http::{HeaderMap, HeaderName, HeaderValue};
 
-        assert_eq!(name("a.localhost").as_deref(), Some("a.localhost"));
-        assert_eq!(name("a.localhost:9000").as_deref(), Some("a.localhost"));
-        assert_eq!(
-            name("http://A.localhost:8000").as_deref(),
-            Some("a.localhost")
-        );
-        assert_eq!(name("not a host"), None);
-    }
+        use super::super::{SITE_HEADER, hostname, same_origin, site_name};
 
-    #[test]
-    fn picks_the_site_in_frappe_order() {
-        let site = |pairs: &[(HeaderName, &'static str)]| {
-            return site_name(&headers(pairs), Some("default.localhost"));
-        };
+        fn headers(pairs: &[(HeaderName, &'static str)]) -> HeaderMap {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.insert(name.clone(), HeaderValue::from_static(value));
+            }
+            return headers;
+        }
 
-        let proxied = [(SITE_HEADER, "a.localhost"), (HOST, "localhost")];
-        assert_eq!(site(&proxied).as_deref(), Some("a.localhost"));
+        #[test]
+        fn reads_the_host_name() {
+            let name = |value| hostname(value);
 
-        let local = [(HOST, "127.0.0.1:9000"), (ORIGIN, "http://b.localhost")];
-        assert_eq!(site(&local).as_deref(), Some("default.localhost"));
+            assert_eq!(name("a.localhost").as_deref(), Some("a.localhost"));
+            assert_eq!(name("a.localhost:9000").as_deref(), Some("a.localhost"));
+            assert_eq!(
+                name("http://A.localhost:8000").as_deref(),
+                Some("a.localhost")
+            );
+            assert_eq!(name("not a host"), None);
+        }
 
-        let browser = [(HOST, "c.localhost:9000"), (ORIGIN, "http://b.localhost")];
-        assert_eq!(site(&browser).as_deref(), Some("b.localhost"));
+        #[test]
+        fn picks_the_site_in_frappe_order() {
+            let site = |pairs: &[(HeaderName, &'static str)]| {
+                return site_name(&headers(pairs), Some("default.localhost"));
+            };
 
-        let host_only = [(HOST, "c.localhost:9000")];
-        assert_eq!(site(&host_only).as_deref(), Some("c.localhost"));
-    }
+            let proxied = [(SITE_HEADER, "a.localhost"), (HOST, "localhost")];
+            assert_eq!(site(&proxied).as_deref(), Some("a.localhost"));
 
-    #[test]
-    fn keeps_localhost_without_a_default_site() {
-        let site = site_name(&headers(&[(HOST, "localhost:9000")]), None);
+            let local = [(HOST, "127.0.0.1:9000"), (ORIGIN, "http://b.localhost")];
+            assert_eq!(site(&local).as_deref(), Some("default.localhost"));
 
-        assert_eq!(site.as_deref(), Some("localhost"));
-    }
+            let browser = [(HOST, "c.localhost:9000"), (ORIGIN, "http://b.localhost")];
+            assert_eq!(site(&browser).as_deref(), Some("b.localhost"));
 
-    #[test]
-    fn compares_the_origin_with_the_host() {
-        let same = |pairs: &[(HeaderName, &'static str)]| same_origin(&headers(pairs));
+            let host_only = [(HOST, "c.localhost:9000")];
+            assert_eq!(site(&host_only).as_deref(), Some("c.localhost"));
+        }
 
-        assert!(same(&[
-            (HOST, "a.localhost:9000"),
-            (ORIGIN, "http://a.localhost:8000")
-        ]));
-        assert!(same(&[(HOST, "a.localhost")]));
-        assert!(!same(&[
-            (HOST, "a.localhost"),
-            (ORIGIN, "http://evil.example")
-        ]));
-        assert!(!same(&[(HOST, "a.localhost"), (ORIGIN, "null")]));
-        assert!(!same(&[(ORIGIN, "http://a.localhost")]));
+        #[test]
+        fn keeps_localhost_without_a_default_site() {
+            let site = site_name(&headers(&[(HOST, "localhost:9000")]), None);
+
+            assert_eq!(site.as_deref(), Some("localhost"));
+        }
+
+        #[test]
+        fn compares_the_origin_with_the_host() {
+            let same = |pairs: &[(HeaderName, &'static str)]| same_origin(&headers(pairs));
+
+            assert!(same(&[
+                (HOST, "a.localhost:9000"),
+                (ORIGIN, "http://a.localhost:8000")
+            ]));
+            assert!(same(&[(HOST, "a.localhost")]));
+            assert!(!same(&[
+                (HOST, "a.localhost"),
+                (ORIGIN, "http://evil.example")
+            ]));
+            assert!(!same(&[(HOST, "a.localhost"), (ORIGIN, "null")]));
+            assert!(!same(&[(ORIGIN, "http://a.localhost")]));
+        }
     }
 }
