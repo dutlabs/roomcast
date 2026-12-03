@@ -7,7 +7,7 @@ use socketioxide::socket::DisconnectReason;
 use tracing::{debug, warn};
 
 use super::ServerState;
-use super::auth::Identity;
+use super::auth::Session;
 use super::flow_handlers;
 use super::rooms::{self, doc_room, doctype_room, open_doc_room, task_room, user_room};
 use super::rooms::{SITE_ROOM, WEBSITE_ROOM};
@@ -42,17 +42,17 @@ impl OpenDocuments {
 }
 
 /// Handles a client that connected to a dynamic site namespace.
-pub(super) async fn on_connect(socket: SocketRef, Extension(identity): Extension<Identity>) {
+pub(super) async fn on_connect(socket: SocketRef, Extension(session): Extension<Session>) {
     debug!("Socket.IO connected: {}", socket.ns());
 
     // Private namespace room used by publish_realtime(user=...).
-    socket.join(user_room(&identity.user_name));
+    socket.join(user_room(&session.identity.user_name));
 
     // Namespace room shared by every client of this site.
     socket.join(WEBSITE_ROOM);
 
     // Site-wide namespace room, for System Users only.
-    if identity.user_type == "System User" {
+    if session.identity.user_type == "System User" {
         socket.join(SITE_ROOM);
     }
 
@@ -87,7 +87,7 @@ async fn on_ping(socket: SocketRef) {
 async fn on_doctype_subscribe(
     socket: SocketRef,
     Data(doctype): Data<String>,
-    Extension(identity): Extension<Identity>,
+    Extension(session): Extension<Session>,
 ) {
     let room = doctype_room(&doctype);
 
@@ -95,7 +95,7 @@ async fn on_doctype_subscribe(
         return;
     }
 
-    if let Err(err) = identity.has_permission(&doctype, None).await {
+    if let Err(err) = session.has_permission(&doctype, None).await {
         debug!("doctype_subscribe denied: {doctype}: {err}");
         return;
     }
@@ -122,7 +122,7 @@ async fn on_progress_subscribe(socket: SocketRef, Data(task_id): Data<String>) {
 async fn on_doc_subscribe(
     socket: SocketRef,
     Data((doctype, docname)): Data<(String, String)>,
-    Extension(identity): Extension<Identity>,
+    Extension(session): Extension<Session>,
 ) {
     let room = doc_room(&doctype, &docname);
 
@@ -130,7 +130,7 @@ async fn on_doc_subscribe(
         return;
     }
 
-    if let Err(err) = identity
+    if let Err(err) = session
         .has_permission(&doctype, Some(&docname))
         .await
     {
@@ -148,7 +148,7 @@ async fn on_doc_unsubscribe(socket: SocketRef, Data((doctype, docname)): Data<(S
 async fn on_doc_open(
     socket: SocketRef,
     Data((doctype, docname)): Data<(String, String)>,
-    Extension(identity): Extension<Identity>,
+    Extension(session): Extension<Session>,
     Extension(documents): Extension<OpenDocuments>,
 ) {
     let room = open_doc_room(&doctype, &docname);
@@ -158,7 +158,7 @@ async fn on_doc_open(
         return;
     }
 
-    if let Err(err) = identity
+    if let Err(err) = session
         .has_permission(&doctype, Some(&docname))
         .await
     {
@@ -207,13 +207,13 @@ async fn notify_doc_viewers(socket: &SocketRef, doctype: &str, docname: &str) {
     let room = open_doc_room(doctype, docname);
     let self_user = socket
         .extensions
-        .get::<Identity>()
-        .map(|identity| identity.user_name);
+        .get::<Session>()
+        .map(|session| session.identity.user_name);
 
     let mut users = Vec::new();
     for peer in socket.within(room.clone()).sockets() {
-        if let Some(identity) = peer.extensions.get::<Identity>() {
-            users.push(identity.user_name);
+        if let Some(session) = peer.extensions.get::<Session>() {
+            users.push(session.identity.user_name);
         }
     }
 
@@ -275,8 +275,8 @@ mod tests {
     use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
     use super::super::ServerState;
-    use super::super::auth::{AuthResult, Identity};
-    use super::super::frappe::{Credential, Frappe};
+    use super::super::auth::{AuthResult, Session};
+    use super::super::frappe::{Credential, Frappe, Identity};
     use super::super::redis::Redis;
     use super::{OpenDocuments, on_connect};
     use crate::config::Config;
@@ -291,19 +291,21 @@ mod tests {
         State(state): State<ServerState>,
     ) -> AuthResult {
         let user_name = auth["user"].as_str().ok_or("missing user")?;
-        let identity = Identity {
-            user_name: user_name.to_string(),
-            user_type: "System User".to_string(),
+        let session = Session {
+            identity: Identity {
+                user_name: user_name.to_string(),
+                user_type: "System User".to_string(),
+                installed_apps: Vec::new(),
+            },
             site: "a.localhost".to_string(),
             credential: Credential {
                 name: COOKIE,
                 value: HeaderValue::from_static("sid=abc"),
             },
             frappe: state.frappe.clone(),
-            installed_apps: Vec::new(),
         };
 
-        let _ = socket.extensions.insert(identity);
+        let _ = socket.extensions.insert(session);
         let _ = socket.extensions.insert(OpenDocuments::default());
         return Ok(());
     }
@@ -331,10 +333,10 @@ mod tests {
 
         // A client may only send events after on_connect registered them.
         let (sender, ready) = unbounded_channel();
-        let handler = move |socket: SocketRef, identity: Extension<Identity>| {
+        let handler = move |socket: SocketRef, session: Extension<Session>| {
             let sender = sender.clone();
             async move {
-                on_connect(socket, identity).await;
+                on_connect(socket, session).await;
                 sender.send(()).ok();
             }
         };

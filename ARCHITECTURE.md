@@ -11,7 +11,7 @@ src/testing.rs              fake Redis and web server, tests only
 src/config.rs               Config: what the server needs to run
 src/config/frappe.rs        Frappe's config files and FRAPPE_* variables
 src/server.rs               serve: Socket.IO, signals, shutdown
-src/server/auth.rs          identity, authentication middleware and request checks
+src/server/auth.rs          session, authentication middleware and request checks
 src/server/bridge.rs        Redis events delivered to the sockets
 src/server/handlers.rs      client events and open document tracking
 src/server/flow_handlers.rs Flow events (stubs)
@@ -73,9 +73,10 @@ realtime does:
 4. Frappe's `get_user_info` must name the user. The call carries the secret kept
    in Redis and is repeated once if the answer is incomplete.
 
-The `Identity` keeps the site and the credential, because `doctype_subscribe`,
-`doc_subscribe` and `doc_open` ask Frappe's `has_permission` on the user's behalf;
-any error, a refusal included, keeps the socket out of the room.
+The `Session` keeps the site and the credential next to the identity, because
+`doctype_subscribe`, `doc_subscribe` and `doc_open` ask Frappe's `has_permission`
+on the user's behalf; any error, a refusal included, keeps the socket out of the
+room.
 
 Not done yet: `open_in_editor` is not blocked for Guest, and there is no TLS for
 the call to Frappe. CORS mirrors any origin, as Frappe does; step 2 is the check.

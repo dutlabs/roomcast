@@ -10,24 +10,20 @@ use socketioxide::extract::{SocketRef, State};
 use tracing::debug;
 
 use super::ServerState;
-use super::frappe::{Credential, Frappe, SITE_HEADER};
+use super::frappe::{Credential, Frappe, Identity, SITE_HEADER};
 use super::handlers::OpenDocuments;
 
 /// The reason a connection is refused, as the browser receives it.
 pub(super) type AuthResult = std::result::Result<(), &'static str>;
 
-/// Who is on a socket, as Frappe said when it connected.
+/// A connected user: who Frappe says it is, and what it takes to ask Frappe
+/// things on their behalf.
 #[derive(Clone)]
-pub(super) struct Identity {
-    pub(super) user_name: String,
-    pub(super) user_type: String,
-    // What it takes to ask Frappe things on this user's behalf.
+pub(super) struct Session {
+    pub(super) identity: Identity,
     pub(super) site: String,
     pub(super) credential: Credential,
     pub(super) frappe: Frappe,
-    // Kept for future app handlers: Frappe runs them per installed app.
-    #[expect(dead_code, reason = "no app handlers yet")]
-    pub(super) installed_apps: Vec<String>,
 }
 
 /// Lets in only a client that Frappe recognizes.
@@ -58,7 +54,7 @@ pub(super) async fn authenticate(
         return Err("No authentication method used. Use cookie or authorization header.");
     };
 
-    let Some(info) = state
+    let Some(identity) = state
         .frappe
         .get_user_info(&site, &credential)
         .await
@@ -67,13 +63,11 @@ pub(super) async fn authenticate(
         return Err("Unauthorized");
     };
 
-    let _ = socket.extensions.insert(Identity {
-        user_name: info.user_name,
-        user_type: info.user_type,
+    let _ = socket.extensions.insert(Session {
+        identity,
         site,
         credential,
         frappe: state.frappe.clone(),
-        installed_apps: info.installed_apps,
     });
 
     // Session state must exist before any client event can arrive.
@@ -81,7 +75,7 @@ pub(super) async fn authenticate(
     return Ok(());
 }
 
-impl Identity {
+impl Session {
     /// Asks Frappe whether this user may read a doctype, or one document of it
     /// when `name` is given.
     pub(super) async fn has_permission(&self, doctype: &str, name: Option<&str>) -> crate::Result {
@@ -191,7 +185,7 @@ mod tests {
         use tokio_tungstenite::tungstenite::Message;
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-        use super::super::{Identity, ServerState, authenticate};
+        use super::super::{ServerState, Session, authenticate};
         use crate::testing::{ANA, EMPTY, fake_frappe, fake_redis};
 
         /// Connects to `/a.localhost` with a `sid` cookie. Returns the packet that
@@ -206,10 +200,10 @@ mod tests {
                 .build_layer();
 
             let (sender, mut users) = unbounded_channel();
-            let handler = move |_: SocketRef, Extension(identity): Extension<Identity>| {
+            let handler = move |_: SocketRef, Extension(session): Extension<Session>| {
                 let sender = sender.clone();
                 async move {
-                    sender.send(identity.user_name).ok();
+                    sender.send(session.identity.user_name).ok();
                 }
             };
             io.dyn_ns("/{*site}", handler.with(authenticate))

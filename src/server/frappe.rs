@@ -36,10 +36,10 @@ pub(in crate::server) struct Credential {
     pub(in crate::server) value: HeaderValue,
 }
 
-/// What Frappe's `get_user_info` says about the connected user.
-#[derive(Debug, Default, Deserialize)]
+/// Who Frappe says a credential belongs to.
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-pub(in crate::server) struct UserInfo {
+pub(in crate::server) struct Identity {
     #[serde(rename = "user")]
     pub(in crate::server) user_name: String,
     pub(in crate::server) user_type: String,
@@ -78,8 +78,8 @@ impl Frappe {
         &self,
         site: &str,
         credential: &Credential,
-    ) -> Option<UserInfo> {
-        let mut info: UserInfo = self
+    ) -> Option<Identity> {
+        let mut identity: Identity = self
             .get(USER_INFO_PATH, &[], site, credential)
             .await
             .inspect_err(|err| warn!("cannot authenticate with Frappe: {err}"))
@@ -87,9 +87,9 @@ impl Frappe {
 
         // Frappe's own realtime servers ask again when the session is not ready
         // yet: no user at all, or a logged-in user without installed apps.
-        let lacks_apps = info.user_name != "Guest" && info.installed_apps.is_empty();
-        if info.user_name.is_empty() || lacks_apps {
-            info = self
+        let lacks_apps = identity.user_name != "Guest" && identity.installed_apps.is_empty();
+        if identity.user_name.is_empty() || lacks_apps {
+            identity = self
                 .get(USER_INFO_PATH, &[], site, credential)
                 .await
                 .inspect_err(|err| warn!("cannot authenticate with Frappe: {err}"))
@@ -97,7 +97,7 @@ impl Frappe {
         }
 
         // Frappe answers `{}` to a wrong secret or an invalid session.
-        return Some(info).filter(|info| !info.user_name.is_empty());
+        return Some(identity).filter(|identity| !identity.user_name.is_empty());
     }
 
     /// Asks Frappe whether the credential may read a doctype, or one document
@@ -168,11 +168,11 @@ mod tests {
     use axum::http::header::COOKIE;
     use axum::http::{HeaderValue, StatusCode};
 
-    use super::{Credential, Frappe, Redis, UserInfo};
+    use super::{Credential, Frappe, Identity, Redis};
     use crate::testing::{ALLOWED, ANA, EMPTY, fake_frappe, fake_redis};
 
     /// Runs `get_user_info` for the cookie `sid=abc` on `a.localhost`.
-    async fn authenticate(webserver_url: String, redis_url: String) -> Option<UserInfo> {
+    async fn authenticate(webserver_url: String, redis_url: String) -> Option<Identity> {
         let frappe = Frappe::new(&webserver_url, Redis::new(&redis_url).unwrap()).unwrap();
         let credential = Credential {
             name: COOKIE,
