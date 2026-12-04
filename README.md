@@ -45,7 +45,7 @@ To pick a version or another directory:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/dutlabs/roomcast/main/install.sh |
-    ROOMCAST_VERSION=v0.1.1 ROOMCAST_INSTALL_DIR=/usr/local/bin sh
+    ROOMCAST_VERSION=v0.1.2 ROOMCAST_INSTALL_DIR=/usr/local/bin sh
 ```
 
 You can [read the script](install.sh) before running it, or download an archive
@@ -89,7 +89,7 @@ bench start
 The `socketio` process should log something like this:
 
 ```
-INFO roomcast 0.1.1
+INFO roomcast 0.1.2
 INFO listening on 0.0.0.0:9000
 INFO subscribed to Redis events
 ```
