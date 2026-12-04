@@ -258,7 +258,7 @@ fn allows_cross_origin_polling_with_credentials() {
 
 #[test]
 fn rejects_a_connection_without_a_credential() {
-    let server = start(&["--listen", "127.0.0.1:0", "--log-level", "debug"]);
+    let server = start(&["--listen", "127.0.0.1:0"]);
     let address = tcp_address(&server.output);
 
     let sid = session_id(&send_request(
@@ -274,7 +274,7 @@ fn rejects_a_connection_without_a_credential() {
     assert_eq!(post_packet(address, &sid, "40/a.localhost,"), "ok");
     let packet = wait_for_packet(address, &sid, "44/a.localhost,");
     assert!(packet.contains("No authentication method used"), "{packet}");
-    wait_for_log(&server.lines, "connect rejected: no credential");
+    wait_for_log(&server.lines, "connection refused: no credential");
 }
 
 #[test]
