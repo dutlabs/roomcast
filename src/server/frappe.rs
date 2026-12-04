@@ -61,9 +61,13 @@ impl Frappe {
         // No cookies, so one user's session cannot leak into another's call. No
         // proxy either: the secret must not leave through one named in the
         // environment.
+        //
+        // Connections are not kept for reuse: Frappe's development server closes
+        // each one after answering, and sending on a closed one fails.
         let http = Client::builder()
             .timeout(TIMEOUT)
             .no_proxy()
+            .pool_max_idle_per_host(0)
             .build()?;
 
         return Ok(Frappe {
