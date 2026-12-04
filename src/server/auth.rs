@@ -7,7 +7,7 @@
 use axum::http::header::{AUTHORIZATION, COOKIE, HOST, ORIGIN};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Uri};
 use socketioxide::extract::{SocketRef, State};
-use tracing::debug;
+use tracing::{debug, info};
 
 use super::ServerState;
 use super::frappe::{Credential, Frappe, Identity, SITE_HEADER};
@@ -36,8 +36,8 @@ pub(super) async fn authenticate(
     // One site's namespace must not be reachable through another site's address.
     let site = site_name(headers, state.config.site.as_deref()).unwrap_or_default();
     if socket.ns().strip_prefix('/') != Some(site.as_str()) {
-        debug!(
-            "connect rejected: namespace {} for site {site:?}",
+        info!(
+            "connection refused: namespace {} is not the site {site:?}",
             socket.ns()
         );
         return Err("Invalid namespace");
@@ -45,12 +45,16 @@ pub(super) async fn authenticate(
 
     // Browsers send cookies on cross-site WebSockets, so the page is checked here.
     if !same_origin(headers) {
-        debug!("connect rejected: origin is not the host");
+        info!(
+            "connection refused: origin {:?} does not match host {:?}",
+            header(headers, ORIGIN),
+            header(headers, HOST)
+        );
         return Err("Invalid origin");
     }
 
     let Some(credential) = credential(headers) else {
-        debug!("connect rejected: no credential");
+        info!("connection refused: no credential for {site:?}");
         return Err("No authentication method used. Use cookie or authorization header.");
     };
 
@@ -59,10 +63,14 @@ pub(super) async fn authenticate(
         .get_user_info(&site, &credential)
         .await
     else {
-        debug!("connect rejected: Frappe does not recognize the credential");
+        info!(
+            "connection refused: Frappe named no user on {site:?} \
+             (invalid session, wrong secret or Frappe unreachable)"
+        );
         return Err("Unauthorized");
     };
 
+    debug!("connected: {} on {site:?}", identity.user_name);
     let _ = socket.extensions.insert(Session {
         identity,
         site,

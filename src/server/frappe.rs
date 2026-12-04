@@ -86,7 +86,7 @@ impl Frappe {
         let mut identity: Identity = self
             .get(USER_INFO_PATH, &[], site, credential)
             .await
-            .inspect_err(|err| warn!("cannot authenticate with Frappe: {err}"))
+            .inspect_err(|err| warn!("cannot authenticate with Frappe: {err:?}"))
             .ok()?;
 
         // Frappe's own realtime servers ask again when the session is not ready
@@ -96,7 +96,7 @@ impl Frappe {
             identity = self
                 .get(USER_INFO_PATH, &[], site, credential)
                 .await
-                .inspect_err(|err| warn!("cannot authenticate with Frappe: {err}"))
+                .inspect_err(|err| warn!("cannot authenticate with Frappe: {err:?}"))
                 .ok()?;
         }
 
