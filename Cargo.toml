@@ -7,6 +7,7 @@ publish = false
 description = "A Socket.IO realtime server for Frappe"
 
 [dependencies]
+regex = "1"
 axum = "0.8"
 axum-unified-listener = "0.2"
 cli4rs = { version = "0.1.1", features = ["tracing"] }

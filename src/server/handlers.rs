@@ -189,6 +189,7 @@ async fn on_disconnect(
     socket: SocketRef,
     reason: DisconnectReason,
     Extension(documents): Extension<OpenDocuments>,
+    State(state): State<ServerState>,
 ) {
     debug!("Socket.IO disconnected: {} {}", socket.id, reason);
 
@@ -199,7 +200,7 @@ async fn on_disconnect(
         notify_doc_viewers(&socket, &doctype, &docname).await;
     }
 
-    flow_handlers::release_all(&socket);
+    flow_handlers::release_all(&state, &socket);
 }
 
 /// Emits `doc_viewers` to the clients viewing an open document.
@@ -280,6 +281,7 @@ mod tests {
     use super::super::redis::Redis;
     use super::{OpenDocuments, on_connect};
     use crate::config::Config;
+    use crate::server::flow_handlers::FlowChannels;
     use crate::testing::{ALLOWED, fake_frappe, fake_redis};
 
     type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -307,6 +309,7 @@ mod tests {
 
         let _ = socket.extensions.insert(session);
         let _ = socket.extensions.insert(OpenDocuments::default());
+        let _ = socket.extensions.insert(FlowChannels::default());
         return Ok(());
     }
 
@@ -326,6 +329,7 @@ mod tests {
             config: Arc::new(config),
             frappe,
             redis,
+            subscriptions: Arc::new(Default::default()),
         };
         let (layer, io) = SocketIo::builder()
             .with_state(state)

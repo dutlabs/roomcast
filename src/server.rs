@@ -10,13 +10,16 @@ mod handlers;
 mod redis;
 mod rooms;
 
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum_unified_listener::Listener;
 use socketioxide::SocketIo;
 use socketioxide::handler::ConnectHandler;
+use socketioxide::socket::Sid;
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::watch;
 use tower_http::cors::CorsLayer;
 use tracing::info;
 
@@ -26,6 +29,34 @@ use self::handlers::on_connect;
 use self::redis::Redis;
 use crate::Result;
 use crate::config::Config;
+use crate::server::flow_handlers::FlowState;
+
+pub(crate) struct Subscription {
+    sender: watch::Sender<FlowState>,
+    receiver: watch::Receiver<FlowState>,
+    relay: Option<tokio::task::JoinHandle<()>>,
+    sockets: HashSet<Sid>,
+}
+
+impl Subscription {
+    pub(crate) fn new() -> Subscription {
+        let (sender, receiver) = watch::channel(FlowState::Pending);
+        Subscription {
+            sender,
+            receiver,
+            relay: None,
+            sockets: HashSet::new(),
+        }
+    }
+
+    pub(crate) fn mark_ready(&self) {
+        let _ = self.sender.send(FlowState::Ready);
+    }
+
+    pub(crate) fn mark_failed(&self) {
+        let _ = self.sender.send(FlowState::Failed);
+    }
+}
 
 /// Shared state for authentication and client handlers.
 #[derive(Clone)]
@@ -33,6 +64,7 @@ pub(in crate::server) struct ServerState {
     pub(in crate::server) config: Arc<Config>,
     pub(in crate::server) redis: Redis,
     pub(in crate::server) frappe: Frappe,
+    pub(in crate::server) subscriptions: Arc<Mutex<HashMap<String, Subscription>>>,
 }
 
 #[cfg(test)]
@@ -49,6 +81,7 @@ impl ServerState {
             frappe: Frappe::new(&webserver_url, redis.clone()).unwrap(),
             redis,
             config: Arc::new(config),
+            subscriptions: Arc::new(Mutex::new(HashMap::new())),
         };
     }
 }
@@ -65,6 +98,7 @@ pub(crate) async fn serve(config: Config) -> Result {
         config: Arc::clone(&config),
         redis: redis.clone(),
         frappe: Frappe::new(&config.webserver_url, redis.clone())?,
+        subscriptions: Arc::new(Mutex::new(HashMap::new())),
     };
 
     // `io` manages namespaces and rooms; `layer` plugs Socket.IO into HTTP.
