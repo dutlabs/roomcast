@@ -4,6 +4,7 @@ use std::pin::pin;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use redis::aio::PubSub;
 use serde::Deserialize;
 use serde_json::Value;
 use socketioxide::SocketIo;
@@ -52,6 +53,26 @@ async fn listen(redis: &Redis, io: &SocketIo) {
     };
     info!("subscribed to Redis events");
 
+    pump(io, EVENTS_CHANNEL, pubsub).await;
+
+    warn!("lost the Redis events subscription");
+}
+
+/// Listen for Flow Redis events and deliver them to Socket.IO.
+pub async fn listen_flow(
+    redis: &Redis,
+    io: SocketIo,
+    channel: String,
+) -> crate::Result<tokio::task::JoinHandle<()>> {
+    let pubsub = redis.subscribe(&channel).await?;
+    info!("subscribed to flow channel {channel}");
+
+    Ok(tokio::spawn(async move {
+        pump(&io, &channel, pubsub).await;
+    }))
+}
+
+async fn pump(io: &SocketIo, channel: &str, pubsub: PubSub) {
     let mut messages = pin!(pubsub.into_on_message());
     while let Some(message) = messages.next().await {
         match serde_json::from_slice(message.get_payload_bytes()) {
@@ -59,8 +80,7 @@ async fn listen(redis: &Redis, io: &SocketIo) {
             Err(err) => warn!("ignoring a malformed event: {err}"),
         }
     }
-
-    warn!("lost the Redis events subscription");
+    warn!("lost the Redis subscription for {channel}");
 }
 
 /// Emits to every site when there is no room, or else to a room of one site.

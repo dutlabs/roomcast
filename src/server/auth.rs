@@ -9,6 +9,8 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Uri};
 use socketioxide::extract::{SocketRef, State};
 use tracing::{debug, info};
 
+use crate::server::flow_handlers::FlowChannels;
+
 use super::ServerState;
 use super::frappe::{Credential, Frappe, Identity, SITE_HEADER};
 use super::handlers::OpenDocuments;
@@ -80,6 +82,7 @@ pub(super) async fn authenticate(
 
     // Session state must exist before any client event can arrive.
     let _ = socket.extensions.insert(OpenDocuments::default());
+    let _ = socket.extensions.insert(FlowChannels::default());
     return Ok(());
 }
 
